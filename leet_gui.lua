@@ -1124,6 +1124,59 @@ local TH = {
 local FONT = Enum.Font.SourceSansBold      -- поддерживает кириллицу
 local FONT_L = Enum.Font.GothamBold        -- только латиница
 
+-- ---------- синий курсор в GUI ----------
+local CURSOR_MAP = {
+    "X...........",
+    "XX..........",
+    "XXX.........",
+    "XXXX........",
+    "XXXXX.......",
+    "XXXXXX......",
+    "XXXXXXX.....",
+    "XXXXXXXX....",
+    "XXXXXXXXX...",
+    "XXXXXX......",
+    "XXX.XXX.....",
+    "XX...XXX....",
+    "X.....XXX...",
+    ".......XXX..",
+    "........XXX.",
+    ".........XXX",
+    "..........XX",
+    "...........X",
+}
+local CURSOR_BLUE = Color3.fromRGB(70, 130, 255)
+local CursorGui = New("Frame", {Size=UDim2.fromOffset(26,38), BackgroundTransparency=1, Visible=false,
+    ZIndex=1000, Active=false}, GUI)
+for y, line in ipairs(CURSOR_MAP) do
+    local x = 1
+    while x <= #line do
+        if line:sub(x, x) == "X" then
+            local s = x
+            while x <= #line and line:sub(x, x) == "X" do x = x + 1 end
+            New("Frame", {Position=UDim2.fromOffset((s-1)*2, (y-1)*2), Size=UDim2.fromOffset((x-s)*2, 2),
+                BackgroundColor3=CURSOR_BLUE, BorderSizePixel=0, ZIndex=1001}, CursorGui)
+        else
+            x = x + 1
+        end
+    end
+end
+local MouseIconWas = UIS.MouseIconEnabled
+local cursorShown = false
+Bind(RunService.RenderStepped, function()
+    -- курсор синий, пока открыт любой экран GUI
+    local want = Stage ~= "menu" or MenuOpen
+    if want ~= cursorShown then
+        cursorShown = want
+        CursorGui.Visible = want
+        pcall(function() UIS.MouseIconEnabled = not want end)
+    end
+    if want then
+        local mp = UIS:GetMouseLocation()
+        CursorGui.Position = UDim2.fromOffset(mp.X, mp.Y)
+    end
+end)
+
 local function Corner(o, r) local c = Instance.new("UICorner", o); c.CornerRadius = UDim.new(0, r); return c end
 local function Stroke(o, c, t) local s = Instance.new("UIStroke", o); s.Color = c; s.Thickness = t or 1; return s end
 local function Tw(o, t, p, s, d)
@@ -2214,6 +2267,7 @@ _G.__SKEET_MM2_CLEANUP = function()
         end
     end)
     pcall(restoreWorld)
+    pcall(function() UIS.MouseIconEnabled = MouseIconWas end)
     pcall(function() if GUI then GUI:Destroy() end end)
 end
 
