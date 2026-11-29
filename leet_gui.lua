@@ -1146,7 +1146,42 @@ local CURSOR_MAP = {
     "...........X",
 }
 local CURSOR_BLUE = Color3.fromRGB(70, 130, 255)
--- отдельный ScreenGui поверх всего: меню и его CanvasGroup его не перекрывают
+local CURSOR_PX = 3
+
+-- карта разбивается на горизонтальные полосы: одна полоса = один пиксельный ряд
+local CURSOR_RUNS = {}
+for y, line in ipairs(CURSOR_MAP) do
+    local x = 1
+    while x <= #line do
+        if line:sub(x, x) == "X" then
+            local s = x
+            while x <= #line and line:sub(x, x) == "X" do x = x + 1 end
+            table.insert(CURSOR_RUNS, {x = s - 1, y = y - 1, w = x - s})
+        else
+            x = x + 1
+        end
+    end
+end
+
+-- способ 1: Drawing рисует поверх игры и любых ScreenGui, от CoreGui не зависит
+local CursorDraw = nil
+if HAS_DRAWING then
+    local ok, list = pcall(function()
+        local t = {}
+        for i = 1, #CURSOR_RUNS do
+            local l = Drawing.new("Line")
+            l.Color = CURSOR_BLUE
+            l.Thickness = CURSOR_PX
+            l.Transparency = 1
+            l.Visible = false
+            t[i] = l
+        end
+        return t
+    end)
+    if ok and list then CursorDraw = list end
+end
+
+-- способ 2: фреймы в отдельном ScreenGui с максимальным DisplayOrder
 local CursorLayer = Instance.new("ScreenGui")
 CursorLayer.Name = "Leet1337Cursor"
 CursorLayer.ResetOnSpawn = false
@@ -1155,21 +1190,14 @@ CursorLayer.DisplayOrder = 999999
 CursorLayer.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 CursorLayer.Parent = getHui()
 
-local CursorGui = New("Frame", {Size=UDim2.fromOffset(26,38), BackgroundTransparency=1, Visible=false,
-    ZIndex=1000, Active=false}, CursorLayer)
-for y, line in ipairs(CURSOR_MAP) do
-    local x = 1
-    while x <= #line do
-        if line:sub(x, x) == "X" then
-            local s = x
-            while x <= #line and line:sub(x, x) == "X" do x = x + 1 end
-            New("Frame", {Position=UDim2.fromOffset((s-1)*2, (y-1)*2), Size=UDim2.fromOffset((x-s)*2, 2),
-                BackgroundColor3=CURSOR_BLUE, BorderSizePixel=0, ZIndex=1001}, CursorGui)
-        else
-            x = x + 1
-        end
-    end
+local CursorGui = New("Frame", {Size=UDim2.fromOffset(12*CURSOR_PX, 18*CURSOR_PX), BackgroundTransparency=1,
+    Visible=false, ZIndex=1000, Active=false}, CursorLayer)
+for _, r in ipairs(CURSOR_RUNS) do
+    New("Frame", {Position=UDim2.fromOffset(r.x*CURSOR_PX, r.y*CURSOR_PX),
+        Size=UDim2.fromOffset(r.w*CURSOR_PX, CURSOR_PX),
+        BackgroundColor3=CURSOR_BLUE, BorderSizePixel=0, ZIndex=1001}, CursorGui)
 end
+
 local MouseIconWas = UIS.MouseIconEnabled
 local cursorShown = false
 Bind(RunService.RenderStepped, function()
@@ -1177,12 +1205,23 @@ Bind(RunService.RenderStepped, function()
     local want = Stage ~= "menu" or MenuOpen
     if want ~= cursorShown then
         cursorShown = want
+        if CursorDraw then
+            for _, l in ipairs(CursorDraw) do l.Visible = want end
+        end
         CursorGui.Visible = want
         pcall(function() UIS.MouseIconEnabled = not want end)
     end
     if want then
         local mp = UIS:GetMouseLocation()
         CursorGui.Position = UDim2.fromOffset(mp.X, mp.Y)
+        if CursorDraw then
+            for i, l in ipairs(CursorDraw) do
+                local r = CURSOR_RUNS[i]
+                local cy = mp.Y + r.y * CURSOR_PX + CURSOR_PX / 2
+                l.From = Vector2.new(mp.X + r.x * CURSOR_PX, cy)
+                l.To   = Vector2.new(mp.X + (r.x + r.w) * CURSOR_PX, cy)
+            end
+        end
     end
 end)
 
@@ -2277,6 +2316,7 @@ _G.__SKEET_MM2_CLEANUP = function()
     end)
     pcall(restoreWorld)
     pcall(function() UIS.MouseIconEnabled = MouseIconWas end)
+    pcall(function() if CursorDraw then for _, l in ipairs(CursorDraw) do l:Remove() end end end)
     pcall(function() if CursorLayer then CursorLayer:Destroy() end end)
     pcall(function() if GUI then GUI:Destroy() end end)
 end
