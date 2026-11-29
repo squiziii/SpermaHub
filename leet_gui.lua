@@ -101,7 +101,8 @@ local S = {
     Hit = { Enabled=false, Marker=true, Sound=true, Effect=true, Particles=true, Damage=false,
             Color={R=255,G=255,B=255}, Size=10, Time=0.5 },
     FX = { Bloom=false, BloomI=1, Color=false, Sat=0.25, Contrast=0.15, Tint={R=255,G=255,B=255}, Rays=false },
-    Player = { WS=16, JP=50, Noclip=false, Fly=false, FlySpeed=60, BHop=false, InfJump=false, NoFall=false, Invis=false },
+    Player = { WS=16, JP=50, Noclip=false, Fly=false, FlySpeed=60, BHop=false, InfJump=false, NoFall=false, Invis=false,
+               ChatSpam=false, ChatSpamDelay=1000, ChatSpamText="чемма что папеи деду в торпеду что бабки в тапке в зеркальной бронеты в зеркальном мире" },
     World = { Fullbright=false, NoFog=false, NoShadows=false, CustomFOV=false, FOV=70, CustomTime=false, Time=14 },
     -- НОВОЕ: свечение игроков + растяг экрана
     Glow = { Enabled=false,
@@ -1333,6 +1334,7 @@ local TR = {
         bloom="БЛУМ", bloomi="ИНТЕНСИВНОСТЬ", colorcor="ЦВЕТОКОРРЕКЦИЯ", sat="НАСЫЩЕННОСТЬ", contrast="КОНТРАСТ", rays="СОЛНЕЧНЫЕ ЛУЧИ",
         ws="СКОРОСТЬ ХОДЬБЫ", jp="СИЛА ПРЫЖКА", noclip="НОКЛИП", invis="НЕВИДИМОСТЬ", fly="ПОЛЁТ", flyspd="СКОРОСТЬ ПОЛЁТА",
         bhop="БАННИХОП", infj="БЕСКОНЕЧНЫЙ ПРЫЖОК", nofall="БЕЗ УРОНА ОТ ПАДЕНИЯ",
+        chatspam="АВТОЧАТ", chatspamdelay="ЗАДЕРЖКА (МС)", chattext="ТЕКСТ ЧАТА",
         fb="ФУЛБРАЙТ", nofog="БЕЗ ТУМАНА", nosh="БЕЗ ТЕНЕЙ", cfov="СВОЙ FOV", ctime="СВОЁ ВРЕМЯ", fovv="FOV", timev="ВРЕМЯ",
         run="ВЫПОЛНИТЬ", clear="ОЧИСТИТЬ",
         teamchk="ТИМ ЧЕК (НЕ ТРОГАТЬ СВОИХ)", s_prison="ТЮРЬМА", mark="МЕТКА ПОБЕГУШЕК (КРАСНЫЙ НИК)",
@@ -1363,6 +1365,7 @@ local TR = {
         bloom="BLOOM", bloomi="INTENSITY", colorcor="COLOR CORRECTION", sat="SATURATION", contrast="CONTRAST", rays="SUN RAYS",
         ws="WALK SPEED", jp="JUMP POWER", noclip="NOCLIP", invis="INVISIBLE", fly="FLY", flyspd="FLY SPEED",
         bhop="BUNNY HOP", infj="INFINITE JUMP", nofall="NO FALL DAMAGE",
+        chatspam="AUTO CHAT", chatspamdelay="DELAY (MS)", chattext="CHAT TEXT",
         fb="FULLBRIGHT", nofog="NO FOG", nosh="NO SHADOWS", cfov="CUSTOM FOV", ctime="CUSTOM TIME", fovv="FOV", timev="TIME",
         run="EXECUTE", clear="CLEAR",
         teamchk="TEAM CHECK (IGNORE TEAMMATES)", s_prison="PRISON", mark="MARK ESCAPEES (RED NAME)",
@@ -2126,6 +2129,34 @@ do
     TogTile(fx.R, "rays", S.FX, "Rays")
 end
 
+-- ========== АВТОЧАТ (спам в чат) ==========
+local ChatSpamRunning = false
+local function sendChatMessage(msg)
+    if not msg or msg == "" then return end
+    pcall(function()
+        local tcs = game:GetService("TextChatService")
+        local chans = tcs and tcs:FindFirstChild("TextChannels")
+        local ch = chans and chans:FindFirstChild("RBXGeneral")
+        if ch then ch:SendAsync(msg) end
+    end)
+    pcall(function()
+        local rs = game:GetService("ReplicatedStorage")
+        local ev = rs and rs:FindFirstChild("DefaultChatSystemChatEvents")
+        local say = ev and ev:FindFirstChild("SayMessageRequest")
+        if say then say:FireServer(msg, "All") end
+    end)
+end
+local function chatSpamLoop()
+    while ChatSpamRunning do
+        if S.Player.ChatSpam then
+            sendChatMessage(S.Player.ChatSpamText)
+        end
+        local d = tonumber(S.Player.ChatSpamDelay) or 1000
+        if d < 50 then d = 50 end
+        task.wait(d / 1000)
+    end
+end
+
 -- Player
 do
     local s = NewSub(pgPlayer, "s_move")
@@ -2135,6 +2166,30 @@ do
     TogTile(s.R, "fly", S.Player, "Fly")
     TogTile(s.R, "noclip", S.Player, "Noclip")
     TogTile(s.R, "invis", S.Player, "Invis")
+    TogTile(s.R, "chatspam", S.Player, "ChatSpam", {settings = {
+        {key="chatspamdelay", tbl=S.Player, k="ChatSpamDelay", min=50, max=5000, step=50}},
+        onChange = function()
+            if S.Player.ChatSpam then
+                if not ChatSpamRunning then
+                    ChatSpamRunning = true
+                    task.spawn(chatSpamLoop)
+                end
+            else
+                ChatSpamRunning = false
+            end
+        end})
+    -- поле текста для авточата
+    do
+        local f = New("Frame", {Size=UDim2.new(1,0,0,40), BackgroundColor3=TH.Tile, BorderSizePixel=0}, s.R)
+        Corner(f, 3)
+        TLabel(f, "chattext", {Position=UDim2.fromOffset(12,0), Size=UDim2.new(0.32,0,1,0), TextSize=13})
+        local tb = New("TextBox", {Position=UDim2.new(0.32,8,0.5,-13), Size=UDim2.new(0.68,-20,0,26),
+            BackgroundColor3=Color3.fromRGB(14,14,14), TextColor3=TH.White, Text=S.Player.ChatSpamText,
+            Font=FONT, TextSize=12, ClearTextOnFocus=false, BorderSizePixel=0,
+            TextXAlignment=Enum.TextXAlignment.Left}, f)
+        Corner(tb, 3)
+        tb.FocusLost:Connect(function() S.Player.ChatSpamText = tb.Text end)
+    end
     TogTile(s.R, "bhop", S.Player, "BHop")
     TogTile(s.R, "infj", S.Player, "InfJump")
     TogTile(s.R, "nofall", S.Player, "NoFall")
@@ -2226,6 +2281,7 @@ do
     end, true)
     TogTile(s.Top, "mark", S.Prison, "Mark")
 end
+
 
 -- ========== ШУТОЧНЫЙ ВИНЛОКЕР "FREE ROBUX" ==========
 -- Пароль разблокировки: 1488. Код: win-окно с базовыми компонентами и паникой.
@@ -2630,6 +2686,8 @@ _G.__SKEET_MM2_CLEANUP = function()
     end)
     pcall(restoreWorld)
     S.Player.Invis = false
+    S.Player.ChatSpam = false
+    ChatSpamRunning = false
     pcall(invisDesync, false)
     pcall(invisRestore)
     pcall(function() UIS.MouseIconEnabled = MouseIconWas end)
