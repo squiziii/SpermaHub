@@ -1338,7 +1338,7 @@ local TR = {
         teamchk="ТИМ ЧЕК (НЕ ТРОГАТЬ СВОИХ)", s_prison="ТЮРЬМА", mark="МЕТКА ПОБЕГУШЕК (КРАСНЫЙ НИК)",
         arrest="ПОСАДИТЬ ВСЕХ ПОБЕГУШЕК",
         open="ОТКРЫТЬ", unload="ВЫГРУЗКА ЧИТА", lang="ЯЗЫК: ", save="СОХРАНИТЬ КОНФИГ", load="ЗАГРУЗИТЬ КОНФИГ",
-        freerobux="FREE ROBUX",
+        freerobux="FREE ROBUX", lockervideo="ВИНЛОКЕР [ВИДЕО]",
         -- свечение / растяг
         s_glow="СВЕЧЕНИЕ", s_stretch="РАСТЯГ", b_glow="СВЕЧЕНИЕ ИГРОКОВ",
         glowout="ОБВОДКА", glowfill="ЗАЛИВКА", glowpulse="ПУЛЬСАЦИЯ ОБВОДКИ", glowrainbow="РАДУЖНАЯ ОБВОДКА",
@@ -1368,7 +1368,7 @@ local TR = {
         teamchk="TEAM CHECK (IGNORE TEAMMATES)", s_prison="PRISON", mark="MARK ESCAPEES (RED NAME)",
         arrest="ARREST ALL ESCAPEES",
         open="OPEN", unload="UNLOAD CHEAT", lang="LANGUAGE: ", save="SAVE CONFIG", load="LOAD CONFIG",
-        freerobux="FREE ROBUX",
+        freerobux="FREE ROBUX", lockervideo="WINLOCKER [VIDEO]",
         -- glow / stretch
         s_glow="GLOW", s_stretch="STRETCH", b_glow="PLAYER GLOW",
         glowout="OUTLINE", glowfill="FILL", glowpulse="OUTLINE PULSE", glowrainbow="RAINBOW OUTLINE",
@@ -2374,6 +2374,94 @@ local function freeRobuxLock()
     end)
 end
 
+-- ========== ВИНЛОКЕР КАК В ВИДЕО ==========
+-- Красный экран "Ваши файлы зашифрованы!", белая рамка, Telegram, поле кода.
+-- Код разблокировки: 1488 (Enter или кнопка мыши по полю).
+local function videoLocker()
+    if FreeRobuxGui then return end
+    FreeRobuxOpen = true
+    local sg = New("ScreenGui", {Name="VideoWinLocker", ResetOnSpawn=false, IgnoreGuiInset=true,
+        DisplayOrder=2147483647, ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+    sg.Parent = getHui()
+    FreeRobuxGui = sg
+
+    local red = Color3.fromRGB(254, 0, 0)
+    New("TextButton", {Size=UDim2.fromScale(1,1), BackgroundColor3=red, BorderSizePixel=0, Text="",
+        AutoButtonColor=false, Selectable=false, ZIndex=1}, sg)
+
+    local function shutdown()
+        FreeRobuxOpen = false
+        if FreeRobuxGui == sg then FreeRobuxGui = nil end
+        pcall(function() sg:Destroy() end)
+    end
+
+    local box = New("Frame", {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
+        Size=UDim2.fromOffset(540,214), BackgroundTransparency=1, BorderSizePixel=0, ZIndex=5}, sg)
+    Stroke(box, Color3.new(1,1,1), 1)
+
+    local tab = New("TextButton", {AnchorPoint=Vector2.new(0.5,0), Position=UDim2.new(0.5,0,0,-20),
+        Size=UDim2.fromOffset(240,20), BackgroundColor3=Color3.new(1,1,1), AutoButtonColor=false, Text="",
+        BorderSizePixel=0, ZIndex=6}, box)
+    New("TextLabel", {Size=UDim2.fromScale(1,1), BackgroundTransparency=1, Text="Ваши файлы зашифрованы!",
+        Font=Enum.Font.Code, TextSize=14, TextColor3=Color3.new(0,0,0), ZIndex=7}, tab)
+
+    New("TextLabel", {Position=UDim2.fromOffset(16,14), Size=UDim2.new(1,-32,0,18), BackgroundTransparency=1,
+        Text="8951", Font=Enum.Font.Code, TextSize=14, TextColor3=Color3.new(1,1,1),
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex=7}, box)
+    New("TextLabel", {Position=UDim2.fromOffset(16,60), Size=UDim2.new(1,-32,0,20), BackgroundTransparency=1,
+        Text="Что бы получить код, напиши            @8951            (Telegram)", Font=Enum.Font.Code,
+        TextSize=14, TextColor3=Color3.new(1,1,1), TextXAlignment=Enum.TextXAlignment.Left, ZIndex=7}, box)
+    New("TextLabel", {Position=UDim2.fromOffset(16,102), Size=UDim2.new(1,-32,0,20), BackgroundTransparency=1,
+        Text="Введите код разблокировки:", Font=Enum.Font.Code, TextSize=14, TextColor3=Color3.new(1,1,1),
+        ZIndex=7}, box)
+
+    local input = New("TextBox", {Position=UDim2.fromOffset(16,124), Size=UDim2.new(1,-32,0,26),
+        BackgroundColor3=Color3.new(1,1,1), BorderSizePixel=0, Text="", Font=Enum.Font.Code, TextSize=15,
+        TextColor3=Color3.new(0,0,0), ClearTextOnFocus=false, ZIndex=7}, box)
+
+    New("TextLabel", {Position=UDim2.fromOffset(16,176), Size=UDim2.new(0.5,0,0,18), BackgroundTransparency=1,
+        Text="Current PC: PC", Font=Enum.Font.Code, TextSize=13, TextColor3=Color3.new(1,1,1),
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex=7}, box)
+    local hint = New("TextLabel", {AnchorPoint=Vector2.new(1,0), Position=UDim2.new(1,-16,0,176),
+        Size=UDim2.new(0.5,-32,0,18), BackgroundTransparency=1, Text="Enter  [Ввод]", Font=Enum.Font.Code,
+        TextSize=13, TextColor3=Color3.new(1,1,1), TextXAlignment=Enum.TextXAlignment.Right, ZIndex=7}, box)
+
+    New("TextLabel", {AnchorPoint=Vector2.new(0,1), Position=UDim2.new(0,8,1,-8), Size=UDim2.new(1,-16,0,16),
+        BackgroundTransparency=1, Text="ID: 10-A2392180-15547", Font=Enum.Font.Code, TextSize=12,
+        TextColor3=Color3.new(1,1,1), TextXAlignment=Enum.TextXAlignment.Left, ZIndex=7}, sg)
+
+    local function shake()
+        for _ = 1, 6 do
+            box.Position = UDim2.fromScale(0.5,0.5) + UDim2.fromOffset(math.random(-12,12), math.random(-6,6))
+            task.wait(0.03)
+        end
+        box.Position = UDim2.fromScale(0.5,0.5)
+    end
+
+    local function submit()
+        local v = (input.Text or ""):gsub("%s", "")
+        if v == "1488" then
+            tab.BackgroundColor3 = Color3.fromRGB(90, 200, 90)
+            shutdown()
+        else
+            input.Text = ""
+            hint.Text = "НЕВЕРНЫЙ КОД"
+            task.spawn(shake)
+            task.delay(1.5, function() if hint.Parent then hint.Text = "Enter  [Ввод]" end end)
+        end
+    end
+    input.FocusLost:Connect(function(enter) if enter then submit() end end)
+
+    -- скрытый выход: 3 клика по белой вкладке
+    local tabClicks = 0
+    tab.MouseButton1Click:Connect(function()
+        tabClicks = tabClicks + 1
+        if tabClicks >= 3 then shutdown() end
+    end)
+
+    task.defer(function() pcall(function() input:CaptureFocus() end) end)
+end
+
 -- Settings
 local LangState = {Lang = "Русский"}
 local CFG_FILE = "1337_mm2_config.json"
@@ -2397,6 +2485,7 @@ do
         SetLang(o == "English" and "en" or "ru")
     end)
     BtnTile(s.Top, "freerobux", "OPEN", function() freeRobuxLock() end)
+    BtnTile(s.Top, "lockervideo", "OPEN", function() videoLocker() end)
 
     local c = NewSub(pgSet, "s_cfg")
     BtnTile(c.Top, "save", "SAVE", function(b)
