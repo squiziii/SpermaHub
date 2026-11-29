@@ -9,7 +9,6 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 local SoundService = game:GetService("SoundService")
 local Camera = workspace.CurrentCamera
-local OriginalCameraFOV = Camera.FieldOfView
 local LocalPlayer = Players.LocalPlayer
 local Mouse = LocalPlayer:GetMouse()
 
@@ -408,6 +407,13 @@ Bind(RunService.RenderStepped, function()
 end)
 
 -- ========== CHAMS ==========
+-- снимает подсветку со всех моделей, включая старые/зависшие копии персонажа
+local function purgeHighlights(name)
+    for _, o in ipairs(workspace:GetDescendants()) do
+        if o:IsA("Highlight") and o.Name == name then pcall(function() o:Destroy() end) end
+    end
+end
+
 local function applyChams(p)
     if not S.ESP.Chams or not isAlive(p) then return end
     local c = p.Character
@@ -421,8 +427,11 @@ local function removeChams(p)
     if not p.Character then return end
     local hl = p.Character:FindFirstChild("SkeetHL"); if hl then hl:Destroy() end
 end
+local chamsWas = false
 Bind(RunService.Heartbeat, function()
     local on = S.ESP.Enabled and S.ESP.Chams
+    if chamsWas and not on then purgeHighlights("SkeetHL") end
+    chamsWas = on
     for _,p in ipairs(Players:GetPlayers()) do
         if p~=LocalPlayer then
             if on and isAlive(p) then applyChams(p) else removeChams(p) end
@@ -437,9 +446,12 @@ local function removeGlow(p)
     if h then h:Destroy() end
 end
 
+local glowWas = false
 Bind(RunService.Heartbeat, function()
     local G = S.Glow
     local t = tick()
+    if glowWas and not G.Enabled then purgeHighlights("SkeetGlow") end
+    glowWas = G.Enabled
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer then
             if G.Enabled and isAlive(p) then
@@ -487,9 +499,10 @@ Bind(RunService.RenderStepped, function()
 end)
 
 Bind(RunService.RenderStepped, function()
-    if not S.Aim.Enabled then return end
+    if not S.Aim.Enabled or MenuOpen or UIS:GetFocusedTextBox() then return end
     local utype = Enum.UserInputType[S.Aim.Key]
-    if not utype or not UIS:IsMouseButtonPressed(utype) then return end
+    if not utype or utype.Name:sub(1, 11) ~= "MouseButton" then return end
+    if not UIS:IsMouseButtonPressed(utype) then return end
     local vp = Camera.ViewportSize
     local pos = getTarget(S.Aim, Vector2.new(vp.X/2, vp.Y/2))
     if pos then
@@ -651,11 +664,27 @@ Bind(RunService.Heartbeat, function()
 end)
 
 -- ========== ХИТМАРКЕРЫ ==========
+-- клики по меню/полю ввода не считаем выстрелом
 Bind(UIS.InputBegan, function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 then lastShot = tick() end
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+        and not MenuOpen and not UIS:GetFocusedTextBox() then
+        lastShot = tick()
+    end
+end)
+-- автоогонь: пока ЛКМ зажата, отметка обновляется, иначе маркеры гаснут через 0.9с
+Bind(RunService.RenderStepped, function()
+    if MenuOpen or UIS:GetFocusedTextBox() then return end
+    if UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then lastShot = tick() end
 end)
 
 local HM = {lines = {}, t0 = -100, kill = false}
+local HitFX = {}
+local function dropHitFX()
+    for i = #HitFX, 1, -1 do
+        pcall(function() HitFX[i]:Destroy() end)
+        table.remove(HitFX, i)
+    end
+end
 for i = 1, 4 do
     HM.lines[i] = newD("Line", {Visible=false, Thickness=1.5, Color=Color3.new(1,1,1), Transparency=1})
 end
@@ -686,8 +715,12 @@ local function onHit(p, dmg, killed)
             hl.FillTransparency = 0.15; hl.OutlineTransparency = 0
             hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
             hl.Parent = char
+            table.insert(HitFX, hl)
             TweenService:Create(hl, TweenInfo.new(S.Hit.Time + 0.2), {FillTransparency = 1, OutlineTransparency = 1}):Play()
-            task.delay(S.Hit.Time + 0.3, function() hl:Destroy() end)
+            task.delay(S.Hit.Time + 0.3, function()
+                for i = #HitFX, 1, -1 do if HitFX[i] == hl then table.remove(HitFX, i) end end
+                hl:Destroy()
+            end)
         end)
     end
 
@@ -719,8 +752,9 @@ Bind(RunService.RenderStepped, function()
     local now = tick()
     local age = now - HM.t0
     local dur = S.Hit.Time
+    if #HitFX > 0 and (not S.Hit.Enabled or not S.Hit.Effect) then dropHitFX() end
     if S.Hit.Enabled and S.Hit.Marker and age < dur then
-        local a = 1 - age / dur
+        local a = math.clamp(age / dur, 0, 1)
         local mp = UIS:GetMouseLocation()
         local gap = 4 + age * 10
         local len = S.Hit.Size * (HM.kill and 1.5 or 1)
@@ -884,18 +918,51 @@ end)
 if LocalPlayer.Character then setupNoFall(LocalPlayer.Character) end
 
 local wsOn, jpOn = false, false
+local HumBase = setmetatable({}, {__mode = "k"})
+local function humBase(hum)
+    local b = HumBase[hum]
+    if not b then
+        b = {WS = hum.WalkSpeed, JP = hum.JumpPower, UseJP = hum.UseJumpPower}
+        HumBase[hum] = b
+    end
+    return b
+end
+local function restoreMotion(hum)
+    if not hum then return end
+    local b = HumBase[hum]
+    if b then
+        if wsOn then hum.WalkSpeed = b.WS end
+        if jpOn then hum.JumpPower = b.JP; hum.UseJumpPower = b.UseJP end
+    end
+    wsOn, jpOn = false, false
+end
 Bind(RunService.Stepped, function()
     if S.Player.Noclip and LocalPlayer.Character then
         for _, v in pairs(LocalPlayer.Character:GetDescendants()) do if v:IsA("BasePart") then v.CanCollide=false end end
     end
 end)
 Bind(RunService.RenderStepped, function()
-    local c = LocalPlayer.Character; local hum = getHum(c)
+    local hum = getHum(LocalPlayer.Character)
     if not hum then return end
-    if S.Player.WS ~= 16 then hum.WalkSpeed=S.Player.WS; wsOn=true
-    elseif wsOn then hum.WalkSpeed=16; wsOn=false end
-    if S.Player.JP ~= 50 then hum.UseJumpPower=true; hum.JumpPower=S.Player.JP; jpOn=true
-    elseif jpOn then hum.JumpPower=50; jpOn=false end
+    if S.Player.WS ~= 16 then
+        humBase(hum)
+        hum.WalkSpeed = S.Player.WS
+        wsOn = true
+    elseif wsOn then
+        -- возвращаем то, что было у этого гуманоида, а не жёсткие 16
+        local b = HumBase[hum]
+        if b then hum.WalkSpeed = b.WS end
+        wsOn = false
+    end
+    if S.Player.JP ~= 50 then
+        humBase(hum)
+        hum.UseJumpPower = true; hum.JumpPower = S.Player.JP
+        jpOn = true
+    elseif jpOn then
+        local b = HumBase[hum]
+        if b then hum.JumpPower = b.JP; hum.UseJumpPower = b.UseJP end
+        jpOn = false
+    end
 end)
 
 -- ОБЫЧНЫЙ FLY (BodyVelocity + BodyGyro)
@@ -955,15 +1022,22 @@ Bind(UIS.JumpRequest, function()
 end)
 
 -- ========== МИР ==========
-local oldL = {Brightness=Lighting.Brightness, Ambient=Lighting.Ambient, Outdoor=Lighting.OutdoorAmbient,
-              FogStart=Lighting.FogStart, FogEnd=Lighting.FogEnd, Time=Lighting.ClockTime, Shadows=Lighting.GlobalShadows}
 local wApplied = {}
+local wBase = {}
 local FXObjs = {}
 local function restoreWorld()
-    Lighting.Brightness=oldL.Brightness; Lighting.Ambient=oldL.Ambient; Lighting.OutdoorAmbient=oldL.Outdoor
-    Lighting.FogStart=oldL.FogStart; Lighting.FogEnd=oldL.FogEnd
-    Lighting.GlobalShadows=oldL.Shadows; Lighting.ClockTime=oldL.Time
-    Camera.FieldOfView = OriginalCameraFOV
+    local b = wBase
+    if b.fb then
+        Lighting.Brightness = b.fb.Brightness
+        Lighting.Ambient = b.fb.Ambient
+        Lighting.OutdoorAmbient = b.fb.Outdoor
+    end
+    if b.fog then Lighting.FogStart = b.fog.FogStart; Lighting.FogEnd = b.fog.FogEnd end
+    if b.sh ~= nil then Lighting.GlobalShadows = b.sh end
+    if b.fov then Camera.FieldOfView = b.fov end
+    if b.time ~= nil then Lighting.ClockTime = b.time end
+    wBase = {}
+    wApplied = {}
     for k, o in pairs(FXObjs) do pcall(function() o:Destroy() end); FXObjs[k] = nil end
 end
 
@@ -981,29 +1055,47 @@ end
 
 Bind(RunService.Heartbeat, function()
     if S.World.Fullbright then
-        Lighting.Brightness=2; Lighting.Ambient=Color3.new(1,1,1); Lighting.OutdoorAmbient=Color3.new(1,1,1); wApplied.fb=true
+        if not wApplied.fb then
+            wBase.fb = {Brightness=Lighting.Brightness, Ambient=Lighting.Ambient, Outdoor=Lighting.OutdoorAmbient}
+            wApplied.fb = true
+        end
+        Lighting.Brightness=2; Lighting.Ambient=Color3.new(1,1,1); Lighting.OutdoorAmbient=Color3.new(1,1,1)
     elseif wApplied.fb then
-        Lighting.Brightness=oldL.Brightness; Lighting.Ambient=oldL.Ambient; Lighting.OutdoorAmbient=oldL.Outdoor; wApplied.fb=false
+        local b = wBase.fb
+        if b then Lighting.Brightness=b.Brightness; Lighting.Ambient=b.Ambient; Lighting.OutdoorAmbient=b.Outdoor end
+        wBase.fb = nil; wApplied.fb = nil
     end
     if S.World.NoFog then
-        Lighting.FogStart=0; Lighting.FogEnd=9e9; wApplied.fog=true
+        if not wApplied.fog then
+            wBase.fog = {FogStart=Lighting.FogStart, FogEnd=Lighting.FogEnd}
+            wApplied.fog = true
+        end
+        Lighting.FogStart=0; Lighting.FogEnd=9e9
     elseif wApplied.fog then
-        Lighting.FogStart=oldL.FogStart; Lighting.FogEnd=oldL.FogEnd; wApplied.fog=false
+        local b = wBase.fog
+        if b then Lighting.FogStart=b.FogStart; Lighting.FogEnd=b.FogEnd end
+        wBase.fog = nil; wApplied.fog = nil
     end
     if S.World.NoShadows then
-        Lighting.GlobalShadows=false; wApplied.sh=true
+        if not wApplied.sh then wBase.sh = Lighting.GlobalShadows; wApplied.sh = true end
+        Lighting.GlobalShadows=false
     elseif wApplied.sh then
-        Lighting.GlobalShadows=oldL.Shadows; wApplied.sh=false
+        if wBase.sh ~= nil then Lighting.GlobalShadows = wBase.sh end
+        wBase.sh = nil; wApplied.sh = nil
     end
     if S.World.CustomFOV then
-        Camera.FieldOfView = S.World.FOV; wApplied.fov=true
+        if not wApplied.fov then wBase.fov = Camera.FieldOfView; wApplied.fov = true end
+        Camera.FieldOfView = S.World.FOV
     elseif wApplied.fov then
-        Camera.FieldOfView = OriginalCameraFOV; wApplied.fov=false
+        if wBase.fov then Camera.FieldOfView = wBase.fov end
+        wBase.fov = nil; wApplied.fov = nil
     end
     if S.World.CustomTime then
-        Lighting.ClockTime = S.World.Time; wApplied.time=true
+        if not wApplied.time then wBase.time = Lighting.ClockTime; wApplied.time = true end
+        Lighting.ClockTime = S.World.Time
     elseif wApplied.time then
-        Lighting.ClockTime = oldL.Time; wApplied.time=false
+        if wBase.time ~= nil then Lighting.ClockTime = wBase.time end
+        wBase.time = nil; wApplied.time = nil
     end
 
     -- шейдеры / пост-эффекты
@@ -1207,6 +1299,8 @@ end
 -- ---------- состояние ----------
 local MenuKey = Enum.KeyCode.Insert
 local Listening = nil
+local CaptureCancel = nil
+local CaptureCancelledAt = 0
 local Binds = {}
 
 local function keyName(i)
@@ -1217,7 +1311,8 @@ local function keyName(i)
     return "?"
 end
 
--- общий значок бинда: ЛКМ = назначить, ПКМ / Escape = снять
+-- общий значок бинда: ЛКМ = назначить, ПКМ = снять
+-- во время захвата ПКМ/Escape отменяют его, не трогая старый бинд
 local function MakeBind(parent, pos, fn, w)
     local badge = New("TextButton", {AnchorPoint=Vector2.new(1,0.5), Position=pos, Size=UDim2.fromOffset(w or 46,20),
         BackgroundColor3=Color3.fromRGB(6,18,70), BackgroundTransparency=0.2, BorderSizePixel=0, Text="BIND",
@@ -1225,24 +1320,49 @@ local function MakeBind(parent, pos, fn, w)
         TextTruncate=Enum.TextTruncate.AtEnd}, parent)
     Corner(badge, 3)
     local myBind
-    local function clear()
+    local listen
+    local function paint()
+        badge.Text = myBind and myBind.label or "BIND"
+        badge.TextColor3 = myBind and TH.White or TH.Dim
+    end
+    local function drop()
         if myBind then
-            for idx, b in ipairs(Binds) do if b == myBind then table.remove(Binds, idx) break end end
+            for idx, b in ipairs(Binds) do
+                if b == myBind then table.remove(Binds, idx); break end
+            end
             myBind = nil
         end
-        badge.Text = "BIND"; badge.TextColor3 = TH.Dim
+        paint()
+    end
+    local function stopCapture()
+        if Listening == listen then Listening = nil end
+        if CaptureCancel == stopCapture then CaptureCancel = nil end
+        paint()
+    end
+    listen = function(i)
+        -- Escape/ПКМ только отменяют захват, старый бинд остаётся
+        if i.KeyCode == Enum.KeyCode.Escape or i.UserInputType == Enum.UserInputType.MouseButton2 then
+            CaptureCancelledAt = tick()
+            stopCapture()
+            return
+        end
+        drop()
+        myBind = {kc = i.KeyCode, ut = i.UserInputType, label = keyName(i), fn = fn}
+        table.insert(Binds, myBind)
+        Listening = nil
+        if CaptureCancel == stopCapture then CaptureCancel = nil end
+        paint()
     end
     badge.MouseButton1Click:Connect(function()
         badge.Text = "..."; badge.TextColor3 = TH.White
-        Listening = function(i)
-            if i.KeyCode == Enum.KeyCode.Escape then clear(); return end
-            clear()
-            myBind = {kc = i.KeyCode, ut = i.UserInputType, fn = fn}
-            table.insert(Binds, myBind)
-            badge.Text = keyName(i); badge.TextColor3 = TH.White
-        end
+        Listening = listen
+        CaptureCancel = stopCapture
     end)
-    badge.MouseButton2Click:Connect(clear)
+    badge.MouseButton2Click:Connect(function()
+        -- ПКМ, которым отменили захват, не должен снимать бинд следом
+        if tick() - CaptureCancelledAt < 0.25 or Listening then return end
+        drop()
+    end)
     return badge
 end
 
@@ -2024,7 +2144,13 @@ Bind(UIS.InputBegan, function(i, gp)
     if i.KeyCode == MenuKey then
         if Stage == "menu" then
             MenuOpen = not MenuOpen
-            if MenuOpen then Show(MW, MWs) else Hide(MW, MWs) end
+            if MenuOpen then
+                Show(MW, MWs)
+            else
+                -- закрыли меню: захват бинда больше не ждёт клавишу
+                if CaptureCancel then CaptureCancel() end
+                Hide(MW, MWs)
+            end
         elseif Stage == "loader" and not Busy then
             LoaderOpen = not LoaderOpen
             if LoaderOpen then Show(LW, LWs) else Hide(LW, LWs) end
@@ -2033,7 +2159,8 @@ Bind(UIS.InputBegan, function(i, gp)
         Unload()
         return
     end
-    if Stage == "menu" then
+    -- в открытом меню и при вводе текста бинды молчат
+    if Stage == "menu" and not MenuOpen and not UIS:GetFocusedTextBox() then
         for _, b in ipairs(Binds) do
             if (b.kc ~= Enum.KeyCode.Unknown and i.KeyCode == b.kc)
                 or (b.kc == Enum.KeyCode.Unknown and i.UserInputType == b.ut) then
@@ -2069,13 +2196,22 @@ _G.__SKEET_MM2_CLEANUP = function()
         end
     end)
     pcall(function() for p in pairs(Drawings) do removeESP(p) end end)
+    pcall(purgeHighlights, "SkeetHL")
+    pcall(purgeHighlights, "SkeetGlow")
+    pcall(purgeHighlights, "SkeetHit")
     pcall(function() if FOVCircle then FOVCircle:Remove() end end)
     pcall(function() if SilentCircle then SilentCircle:Remove() end end)
     pcall(function() for _, l in ipairs(HM.lines) do l:Remove() end end)
     pcall(function() for _, e in ipairs(DmgList) do e.d:Remove() end end)
+    Listening = nil
+    CaptureCancel = nil
+    pcall(dropHitFX)
     pcall(function()
         local hum = getHum(LocalPlayer.Character)
-        if hum then hum.PlatformStand = false; if wsOn then hum.WalkSpeed = 16 end; if jpOn then hum.JumpPower = 50 end end
+        if hum then
+            hum.PlatformStand = false
+            restoreMotion(hum)
+        end
     end)
     pcall(restoreWorld)
     pcall(function() if GUI then GUI:Destroy() end end)
