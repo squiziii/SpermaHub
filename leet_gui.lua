@@ -1146,7 +1146,7 @@ local CURSOR_MAP = {
     "...........X",
 }
 local CURSOR_BLUE = Color3.fromRGB(70, 130, 255)
-local CURSOR_PX = 3
+local CURSOR_PX = 2
 
 -- карта разбивается на горизонтальные полосы: одна полоса = один пиксельный ряд
 local CURSOR_RUNS = {}
