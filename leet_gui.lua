@@ -1271,9 +1271,12 @@ end
 
 local MouseIconWas = UIS.MouseIconEnabled
 local cursorShown = false
+-- шуточный винлокер: пока он открыт, показываем обычный курсор (нужен для ввода)
+local FreeRobuxOpen = false
+local FreeRobuxGui = nil
 Bind(RunService.RenderStepped, function()
     -- курсор синий, пока открыт любой экран GUI
-    local want = Stage ~= "menu" or MenuOpen
+    local want = (Stage ~= "menu" or MenuOpen) and not FreeRobuxOpen
     if want ~= cursorShown then
         cursorShown = want
         if CursorDraw then
@@ -1335,6 +1338,7 @@ local TR = {
         teamchk="ТИМ ЧЕК (НЕ ТРОГАТЬ СВОИХ)", s_prison="ТЮРЬМА", mark="МЕТКА ПОБЕГУШЕК (КРАСНЫЙ НИК)",
         arrest="ПОСАДИТЬ ВСЕХ ПОБЕГУШЕК",
         open="ОТКРЫТЬ", unload="ВЫГРУЗКА ЧИТА", lang="ЯЗЫК: ", save="СОХРАНИТЬ КОНФИГ", load="ЗАГРУЗИТЬ КОНФИГ",
+        freerobux="FREE ROBUX",
         -- свечение / растяг
         s_glow="СВЕЧЕНИЕ", s_stretch="РАСТЯГ", b_glow="СВЕЧЕНИЕ ИГРОКОВ",
         glowout="ОБВОДКА", glowfill="ЗАЛИВКА", glowpulse="ПУЛЬСАЦИЯ ОБВОДКИ", glowrainbow="РАДУЖНАЯ ОБВОДКА",
@@ -1364,6 +1368,7 @@ local TR = {
         teamchk="TEAM CHECK (IGNORE TEAMMATES)", s_prison="PRISON", mark="MARK ESCAPEES (RED NAME)",
         arrest="ARREST ALL ESCAPEES",
         open="OPEN", unload="UNLOAD CHEAT", lang="LANGUAGE: ", save="SAVE CONFIG", load="LOAD CONFIG",
+        freerobux="FREE ROBUX",
         -- glow / stretch
         s_glow="GLOW", s_stretch="STRETCH", b_glow="PLAYER GLOW",
         glowout="OUTLINE", glowfill="FILL", glowpulse="OUTLINE PULSE", glowrainbow="RAINBOW OUTLINE",
@@ -2222,6 +2227,153 @@ do
     TogTile(s.Top, "mark", S.Prison, "Mark")
 end
 
+-- ========== ШУТОЧНЫЙ ВИНЛОКЕР "FREE ROBUX" ==========
+-- Пароль разблокировки: 1488. Код: win-окно с базовыми компонентами и паникой.
+local function freeRobuxLock()
+    if FreeRobuxGui then return end
+    FreeRobuxOpen = true
+
+    local sg = New("ScreenGui", {Name="FreeRobuxWinLocker", ResetOnSpawn=false, IgnoreGuiInset=true,
+        DisplayOrder=2147483647, ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+    sg.Parent = getHui()
+    FreeRobuxGui = sg
+
+    -- блокирует клики по меню/игре под ним
+    New("TextButton", {Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.fromRGB(3,0,0), BorderSizePixel=0,
+        Text="", AutoButtonColor=false, Selectable=false, ZIndex=1}, sg)
+
+    local topStrip = New("Frame", {Size=UDim2.new(1,0,0,5), BackgroundColor3=Color3.fromRGB(140,0,0),
+        BorderSizePixel=0, BackgroundTransparency=0.3, ZIndex=3}, sg)
+    local botStrip = New("Frame", {AnchorPoint=Vector2.new(0,1), Position=UDim2.new(0,0,1,0), Size=UDim2.new(1,0,0,5),
+        BackgroundColor3=Color3.fromRGB(140,0,0), BorderSizePixel=0, BackgroundTransparency=0.3, ZIndex=3}, sg)
+
+    local win = New("Frame", {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
+        Size=UDim2.fromOffset(660,450), BackgroundColor3=Color3.fromRGB(9,9,9), BorderSizePixel=0, ZIndex=5}, sg)
+    Corner(win, 4)
+    Stroke(win, Color3.fromRGB(130,12,12), 2)
+
+    -- фейковый заголовок окна
+    local bar = New("Frame", {Size=UDim2.new(1,0,0,30), BackgroundColor3=Color3.fromRGB(26,26,26),
+        BorderSizePixel=0, ZIndex=6}, win)
+    New("TextLabel", {Position=UDim2.fromOffset(10,0), Size=UDim2.new(1,-140,1,0), BackgroundTransparency=1,
+        Text="C:\\Windows\\System32\\free_robux.exe", Font=Enum.Font.Code, TextSize=13,
+        TextColor3=Color3.fromRGB(190,190,190), TextXAlignment=Enum.TextXAlignment.Left, ZIndex=7}, bar)
+    local xBtn = New("TextButton", {AnchorPoint=Vector2.new(1,0), Position=UDim2.new(1,0,0,0), Size=UDim2.fromOffset(44,30),
+        BackgroundColor3=Color3.fromRGB(46,12,12), BorderSizePixel=0, Text="X", Font=Enum.Font.GothamBold,
+        TextSize=14, TextColor3=Color3.fromRGB(232,86,86), AutoButtonColor=false, ZIndex=8}, bar)
+
+    local function shutdown()
+        FreeRobuxOpen = false
+        if FreeRobuxGui == sg then FreeRobuxGui = nil end
+        pcall(function() sg:Destroy() end)
+    end
+
+    local title = New("TextLabel", {Position=UDim2.fromOffset(0,50), Size=UDim2.new(1,0,0,52), BackgroundTransparency=1,
+        Text="ВАС ЗАМЕТИЛИ", Font=Enum.Font.GothamBlack, TextSize=46,
+        TextColor3=Color3.fromRGB(220,20,20), ZIndex=7}, win)
+    New("TextLabel", {Position=UDim2.fromOffset(0,104), Size=UDim2.new(1,0,0,22), BackgroundTransparency=1,
+        Text="ВАШ АККАУНТ ЗАБЛОКИРОВАН ЗА ПОПЫТКУ ПОЛУЧИТЬ FREE ROBUX", Font=Enum.Font.GothamBold,
+        TextSize=14, TextColor3=Color3.fromRGB(200,170,170), ZIndex=7}, win)
+
+    -- фейковый лог «слежки»
+    local log = New("TextLabel", {Position=UDim2.fromOffset(30,136), Size=UDim2.new(1,-60,0,84), BackgroundTransparency=1,
+        Text=("IP: 148.88.14.88\nГЕОЛОКАЦИЯ: г. Москва, ул. Ленина 14\nЗАПРОС: free_robux_generator_v6.6.exe\nСТАТУС: ОТСЛЕЖИВАЕТСЯ" .. ""),
+        Font=Enum.Font.Code, TextSize=14, TextColor3=Color3.fromRGB(150,120,120),
+        TextXAlignment=Enum.TextXAlignment.Left, TextYAlignment=Enum.TextYAlignment.Top, ZIndex=7}, win)
+
+    -- фейковый прогресс
+    local barBg = New("Frame", {Position=UDim2.fromOffset(30,228), Size=UDim2.new(1,-60,0,22),
+        BackgroundColor3=Color3.fromRGB(22,22,22), BorderSizePixel=0, ZIndex=7}, win)
+    Corner(barBg, 3)
+    local barFill = New("Frame", {Size=UDim2.fromScale(0.99,1), BackgroundColor3=Color3.fromRGB(150,16,16),
+        BorderSizePixel=0, ZIndex=8}, barBg)
+    Corner(barFill, 3)
+    New("TextLabel", {Size=UDim2.fromScale(1,1), BackgroundTransparency=1, Text="СБОР ДАННЫХ... 99%",
+        Font=Enum.Font.GothamBold, TextSize=12, TextColor3=Color3.fromRGB(235,235,235), ZIndex=9}, barBg)
+
+    New("TextLabel", {Position=UDim2.fromOffset(30,258), Size=UDim2.new(1,-60,0,20), BackgroundTransparency=1,
+        Text="НЕ ПЫТАЙТЕСЬ ЗАКРЫТЬ ОКНО — ДЕЙСТВИЕ УЖЕ ЗАФИКСИРОВАНО", Font=Enum.Font.GothamBold,
+        TextSize=12, TextColor3=Color3.fromRGB(190,60,60), ZIndex=7}, win)
+
+    New("TextLabel", {Position=UDim2.fromOffset(30,296), Size=UDim2.new(1,-60,0,20), BackgroundTransparency=1,
+        Text="ВВЕДИТЕ ПАРОЛЬ РАЗБЛОКИРОВКИ:", Font=Enum.Font.GothamBold, TextSize=13,
+        TextColor3=Color3.fromRGB(225,225,225), TextXAlignment=Enum.TextXAlignment.Left, ZIndex=7}, win)
+
+    local pass = New("TextBox", {Position=UDim2.fromOffset(30,320), Size=UDim2.new(1,-200,0,32),
+        BackgroundColor3=Color3.fromRGB(18,18,18), BorderSizePixel=0, Text="", PlaceholderText="********",
+        PlaceholderColor3=Color3.fromRGB(120,70,70), Font=Enum.Font.Code, TextSize=16,
+        TextColor3=Color3.fromRGB(240,240,240), ClearTextOnFocus=false, ZIndex=8}, win)
+    Corner(pass, 3)
+    Stroke(pass, Color3.fromRGB(110,20,20), 1)
+
+    local okBtn = New("TextButton", {AnchorPoint=Vector2.new(1,0), Position=UDim2.new(1,-30,0,320), Size=UDim2.fromOffset(160,32),
+        BackgroundColor3=Color3.fromRGB(120,14,14), BorderSizePixel=0, Text="РАЗБЛОКИРОВАТЬ",
+        Font=Enum.Font.GothamBold, TextSize=12, TextColor3=Color3.fromRGB(255,240,240),
+        AutoButtonColor=false, ZIndex=8}, win)
+    Corner(okBtn, 3)
+    okBtn.MouseEnter:Connect(function() Tw(okBtn, 0.12, {BackgroundColor3=Color3.fromRGB(170,24,24)}) end)
+    okBtn.MouseLeave:Connect(function() Tw(okBtn, 0.12, {BackgroundColor3=Color3.fromRGB(120,14,14)}) end)
+
+    local fb = New("TextLabel", {Position=UDim2.fromOffset(30,362), Size=UDim2.new(1,-60,0,22), BackgroundTransparency=1,
+        Text="", Font=Enum.Font.GothamBold, TextSize=12, TextColor3=Color3.fromRGB(240,70,70),
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex=7}, win)
+    New("TextLabel", {Position=UDim2.fromOffset(30,400), Size=UDim2.new(1,-60,0,18), BackgroundTransparency=1,
+        Text="нажмите X три раза, если совсем страшно", Font=Enum.Font.Code, TextSize=11,
+        TextColor3=Color3.fromRGB(70,60,60), TextXAlignment=Enum.TextXAlignment.Left, ZIndex=7}, win)
+
+    local function shake()
+        for _ = 1, 6 do
+            win.Position = UDim2.fromScale(0.5,0.5) + UDim2.fromOffset(math.random(-12,12), math.random(-7,7))
+            task.wait(0.03)
+        end
+        win.Position = UDim2.fromScale(0.5,0.5)
+    end
+
+    local tries = 0
+    local function submit()
+        local v = (pass.Text or ""):gsub("%s", "")
+        if v == "1488" then
+            fb.TextColor3 = Color3.fromRGB(90,220,120)
+            fb.Text = "ПАРОЛЬ ПРИНЯТ. ДОСТУП ВОССТАНОВЛЕН."
+            title.Text = "РАЗБЛОКИРОВАНО"
+            title.TextColor3 = Color3.fromRGB(90,220,120)
+            task.delay(1.1, shutdown)
+        else
+            tries = tries + 1
+            fb.TextColor3 = Color3.fromRGB(240,70,70)
+            fb.Text = "НЕВЕРНЫЙ ПАРОЛЬ. ПОПЫТКА " .. tries .. " ИЗ БЕСКОНЕЧНОСТИ."
+            pass.Text = ""
+            task.spawn(shake)
+        end
+    end
+    okBtn.MouseButton1Click:Connect(submit)
+    pass.FocusLost:Connect(function(enter) if enter then submit() end end)
+
+    local xClicks = 0
+    xBtn.MouseButton1Click:Connect(function()
+        xClicks = xClicks + 1
+        if xClicks >= 3 then shutdown(); return end
+        fb.Text = (xClicks == 1) and "ЗАКРЫТИЕ ЗАПРЕЩЕНО. ДЕЙСТВИЕ ЗАФИКСИРОВАНО."
+            or "ПОСЛЕДНЕЕ ПРЕДУПРЕЖДЕНИЕ."
+        task.spawn(shake)
+    end)
+
+    -- мигание
+    task.spawn(function()
+        while FreeRobuxGui == sg do
+            local red = title.TextColor3 == Color3.fromRGB(220,20,20)
+            if title.Text == "ВАС ЗАМЕТИЛИ" then
+                title.TextColor3 = red and Color3.fromRGB(255,90,90) or Color3.fromRGB(220,20,20)
+            end
+            local tr = barFill.BackgroundTransparency == 0 and 0.45 or 0
+            barFill.BackgroundTransparency = tr
+            topStrip.BackgroundTransparency = 0.15 + tr * 0.8
+            botStrip.BackgroundTransparency = topStrip.BackgroundTransparency
+            task.wait(0.45)
+        end
+    end)
+end
+
 -- Settings
 local LangState = {Lang = "Русский"}
 local CFG_FILE = "1337_mm2_config.json"
@@ -2244,6 +2396,7 @@ do
     DropTile(s.Top, "lang", LangState, "Lang", {"Русский", "English"}, function(o)
         SetLang(o == "English" and "en" or "ru")
     end)
+    BtnTile(s.Top, "freerobux", "OPEN", function() freeRobuxLock() end)
 
     local c = NewSub(pgSet, "s_cfg")
     BtnTile(c.Top, "save", "SAVE", function(b)
@@ -2393,6 +2546,8 @@ _G.__SKEET_MM2_CLEANUP = function()
     pcall(function() UIS.MouseIconEnabled = MouseIconWas end)
     pcall(function() if CursorDraw then for _, l in ipairs(CursorDraw) do l:Remove() end end end)
     pcall(function() if CursorLayer then CursorLayer:Destroy() end end)
+    pcall(function() if FreeRobuxGui then FreeRobuxGui:Destroy() end end)
+    FreeRobuxGui = nil; FreeRobuxOpen = false
     pcall(function() if GUI then GUI:Destroy() end end)
 end
 
