@@ -101,7 +101,7 @@ local S = {
     Hit = { Enabled=false, Marker=true, Sound=true, Effect=true, Particles=true, Damage=false,
             Color={R=255,G=255,B=255}, Size=10, Time=0.5 },
     FX = { Bloom=false, BloomI=1, Color=false, Sat=0.25, Contrast=0.15, Tint={R=255,G=255,B=255}, Rays=false },
-    Player = { WS=16, JP=50, Noclip=false, Fly=false, FlySpeed=60, BHop=false, InfJump=false, NoFall=false },
+    Player = { WS=16, JP=50, Noclip=false, Fly=false, FlySpeed=60, BHop=false, InfJump=false, NoFall=false, Invis=false },
     World = { Fullbright=false, NoFog=false, NoShadows=false, CustomFOV=false, FOV=70, CustomTime=false, Time=14 },
     -- НОВОЕ: свечение игроков + растяг экрана
     Glow = { Enabled=false,
@@ -941,6 +941,44 @@ Bind(RunService.Stepped, function()
         for _, v in pairs(LocalPlayer.Character:GetDescendants()) do if v:IsA("BasePart") then v.CanCollide=false end end
     end
 end)
+
+-- ========== НЕВИДИМОСТЬ ==========
+-- Не локальный эффект: Transparency ставится на сами парты (клиент владеет
+-- своим персонажем, поэтому изменение реплицируется на сервер и другим игрокам).
+local InvisSaved = setmetatable({}, {__mode = "k"})
+local InvisScan = 0
+local function invisApply()
+    local char = LocalPlayer.Character
+    if not char then return end
+    for _, v in ipairs(char:GetDescendants()) do
+        if InvisSaved[v] == nil then
+            if v:IsA("BasePart") or v:IsA("Decal") or v:IsA("Texture") then
+                InvisSaved[v] = v.Transparency
+                v.Transparency = 1
+            elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam") or v:IsA("BillboardGui") then
+                InvisSaved[v] = v.Enabled
+                v.Enabled = false
+            end
+        end
+    end
+end
+local function invisRestore()
+    for inst, val in pairs(InvisSaved) do
+        if inst.Parent then
+            if type(val) == "boolean" then inst.Enabled = val else inst.Transparency = val end
+        end
+    end
+    table.clear(InvisSaved)
+end
+Bind(RunService.Stepped, function()
+    if S.Player.Invis then
+        -- 0.2с: успевают прогрузиться новые аксессуары/парты
+        if tick() - InvisScan > 0.2 then InvisScan = tick(); invisApply() end
+    elseif next(InvisSaved) ~= nil then
+        invisRestore()
+    end
+end)
+Bind(LocalPlayer.CharacterAdded, function() InvisSaved = setmetatable({}, {__mode = "k"}) end)
 Bind(RunService.RenderStepped, function()
     local hum = getHum(LocalPlayer.Character)
     if not hum then return end
@@ -1257,7 +1295,7 @@ local TR = {
         marker="МАРКЕР", mksize="РАЗМЕР МАРКЕРА", mktime="ВРЕМЯ", sound="ЗВУК", effect="ПОДСВЕТКА ИГРОКА",
         particles="ЧАСТИЦЫ", dmg="УРОН ЧИСЛАМИ",
         bloom="БЛУМ", bloomi="ИНТЕНСИВНОСТЬ", colorcor="ЦВЕТОКОРРЕКЦИЯ", sat="НАСЫЩЕННОСТЬ", contrast="КОНТРАСТ", rays="СОЛНЕЧНЫЕ ЛУЧИ",
-        ws="СКОРОСТЬ ХОДЬБЫ", jp="СИЛА ПРЫЖКА", noclip="НОКЛИП", fly="ПОЛЁТ", flyspd="СКОРОСТЬ ПОЛЁТА",
+        ws="СКОРОСТЬ ХОДЬБЫ", jp="СИЛА ПРЫЖКА", noclip="НОКЛИП", invis="НЕВИДИМОСТЬ", fly="ПОЛЁТ", flyspd="СКОРОСТЬ ПОЛЁТА",
         bhop="БАННИХОП", infj="БЕСКОНЕЧНЫЙ ПРЫЖОК", nofall="БЕЗ УРОНА ОТ ПАДЕНИЯ",
         fb="ФУЛБРАЙТ", nofog="БЕЗ ТУМАНА", nosh="БЕЗ ТЕНЕЙ", cfov="СВОЙ FOV", ctime="СВОЁ ВРЕМЯ", fovv="FOV", timev="ВРЕМЯ",
         run="ВЫПОЛНИТЬ", clear="ОЧИСТИТЬ",
@@ -1286,7 +1324,7 @@ local TR = {
         marker="MARKER", mksize="MARKER SIZE", mktime="DURATION", sound="SOUND", effect="PLAYER GLOW",
         particles="PARTICLES", dmg="DAMAGE NUMBERS",
         bloom="BLOOM", bloomi="INTENSITY", colorcor="COLOR CORRECTION", sat="SATURATION", contrast="CONTRAST", rays="SUN RAYS",
-        ws="WALK SPEED", jp="JUMP POWER", noclip="NOCLIP", fly="FLY", flyspd="FLY SPEED",
+        ws="WALK SPEED", jp="JUMP POWER", noclip="NOCLIP", invis="INVISIBLE", fly="FLY", flyspd="FLY SPEED",
         bhop="BUNNY HOP", infj="INFINITE JUMP", nofall="NO FALL DAMAGE",
         fb="FULLBRIGHT", nofog="NO FOG", nosh="NO SHADOWS", cfov="CUSTOM FOV", ctime="CUSTOM TIME", fovv="FOV", timev="TIME",
         run="EXECUTE", clear="CLEAR",
@@ -2058,6 +2096,7 @@ do
     SliderTile(s.L, "flyspd", S.Player, "FlySpeed", 10, 300, 5)
     TogTile(s.R, "fly", S.Player, "Fly")
     TogTile(s.R, "noclip", S.Player, "Noclip")
+    TogTile(s.R, "invis", S.Player, "Invis")
     TogTile(s.R, "bhop", S.Player, "BHop")
     TogTile(s.R, "infj", S.Player, "InfJump")
     TogTile(s.R, "nofall", S.Player, "NoFall")
@@ -2315,6 +2354,8 @@ _G.__SKEET_MM2_CLEANUP = function()
         end
     end)
     pcall(restoreWorld)
+    S.Player.Invis = false
+    pcall(invisRestore)
     pcall(function() UIS.MouseIconEnabled = MouseIconWas end)
     pcall(function() if CursorDraw then for _, l in ipairs(CursorDraw) do l:Remove() end end end)
     pcall(function() if CursorLayer then CursorLayer:Destroy() end end)
