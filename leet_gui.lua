@@ -1146,8 +1146,17 @@ local CURSOR_MAP = {
     "...........X",
 }
 local CURSOR_BLUE = Color3.fromRGB(70, 130, 255)
+-- отдельный ScreenGui поверх всего: меню и его CanvasGroup его не перекрывают
+local CursorLayer = Instance.new("ScreenGui")
+CursorLayer.Name = "Leet1337Cursor"
+CursorLayer.ResetOnSpawn = false
+CursorLayer.IgnoreGuiInset = true
+CursorLayer.DisplayOrder = 999999
+CursorLayer.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+CursorLayer.Parent = getHui()
+
 local CursorGui = New("Frame", {Size=UDim2.fromOffset(26,38), BackgroundTransparency=1, Visible=false,
-    ZIndex=1000, Active=false}, GUI)
+    ZIndex=1000, Active=false}, CursorLayer)
 for y, line in ipairs(CURSOR_MAP) do
     local x = 1
     while x <= #line do
@@ -2268,6 +2277,7 @@ _G.__SKEET_MM2_CLEANUP = function()
     end)
     pcall(restoreWorld)
     pcall(function() UIS.MouseIconEnabled = MouseIconWas end)
+    pcall(function() if CursorLayer then CursorLayer:Destroy() end end)
     pcall(function() if GUI then GUI:Destroy() end end)
 end
 
