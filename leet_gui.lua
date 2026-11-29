@@ -943,39 +943,72 @@ Bind(RunService.Stepped, function()
 end)
 
 -- ========== НЕВИДИМОСТЬ ==========
--- Не локальный эффект: Transparency ставится на сами парты (клиент владеет
--- своим персонажем, поэтому изменение реплицируется на сервер и другим игрокам).
+-- Слои:
+--  1) Transparency + LocalTransparencyModifier на самих партах (реплицируется);
+--  2) десинк репликации позы через fflag WorldStepMax: сервер и твой клиент
+--     остаются в синхроне, а другим клиентам твоя поза больше не рассылается
+--     (тот самый инвиз-десинк, который работает с осени 2025).
+-- Никакого локального визуального обмана.
 local InvisSaved = setmetatable({}, {__mode = "k"})
 local InvisScan = 0
+local InvisSt = { prev = nil, wasOn = false, flagOk = false }
 local function invisApply()
     local char = LocalPlayer.Character
     if not char then return end
     for _, v in ipairs(char:GetDescendants()) do
-        if InvisSaved[v] == nil then
-            if v:IsA("BasePart") or v:IsA("Decal") or v:IsA("Texture") then
-                InvisSaved[v] = v.Transparency
-                v.Transparency = 1
-            elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam") or v:IsA("BillboardGui") then
-                InvisSaved[v] = v.Enabled
-                v.Enabled = false
-            end
+        if v:IsA("BasePart") or v:IsA("Decal") or v:IsA("Texture") then
+            if InvisSaved[v] == nil then InvisSaved[v] = v.Transparency end
+            -- перебиваем каждый раз: игра/античит может сбросить Transparency
+            if v.Transparency ~= 1 then v.Transparency = 1 end
+            pcall(function() v.LocalTransparencyModifier = 1 end)
+        elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam") or v:IsA("BillboardGui") then
+            if InvisSaved[v] == nil then InvisSaved[v] = v.Enabled end
+            if v.Enabled then v.Enabled = false end
         end
     end
 end
 local function invisRestore()
     for inst, val in pairs(InvisSaved) do
         if inst.Parent then
-            if type(val) == "boolean" then inst.Enabled = val else inst.Transparency = val end
+            if type(val) == "boolean" then
+                inst.Enabled = val
+            else
+                pcall(function() inst.Transparency = val end)
+                pcall(function() inst.LocalTransparencyModifier = 0 end)
+            end
         end
     end
     table.clear(InvisSaved)
 end
+-- fflag-хелперы: через getgenv, потом через _G (у разных экзекьюторов по-разному)
+local function fflagFn(name)
+    local f
+    pcall(function() if type(getgenv) == "function" then local g = getgenv(); f = g and g[name] end end)
+    if type(f) ~= "function" then pcall(function() f = _G[name] end) end
+    return type(f) == "function" and f or nil
+end
+local function invisDesync(on)
+    local setf, getf = fflagFn("setfflag"), fflagFn("getfflag")
+    if on then
+        if not setf then InvisSt.flagOk = false; return end
+        if getf then pcall(function() InvisSt.prev = getf("WorldStepMax") end) end
+        InvisSt.flagOk = pcall(setf, "WorldStepMax", "-99999999999999")
+        task.delay(1, function()
+            if S.Player.Invis then pcall(setf, "WorldStepMax", tostring(InvisSt.prev or -1)) end
+        end)
+    else
+        if setf then pcall(setf, "WorldStepMax", tostring(InvisSt.prev or -1)) end
+        InvisSt.prev = nil; InvisSt.flagOk = false
+    end
+end
 Bind(RunService.Stepped, function()
     if S.Player.Invis then
-        -- 0.2с: успевают прогрузиться новые аксессуары/парты
+        if not InvisSt.wasOn then InvisSt.wasOn = true; task.spawn(invisDesync, true) end
+        -- 0.2с: успевают прогрузиться новые аксессуары/парты, и перебиваем ресеты
         if tick() - InvisScan > 0.2 then InvisScan = tick(); invisApply() end
-    elseif next(InvisSaved) ~= nil then
-        invisRestore()
+    else
+        if InvisSt.wasOn then InvisSt.wasOn = false; invisDesync(false) end
+        if next(InvisSaved) ~= nil then invisRestore() end
     end
 end)
 Bind(LocalPlayer.CharacterAdded, function() InvisSaved = setmetatable({}, {__mode = "k"}) end)
@@ -2355,6 +2388,7 @@ _G.__SKEET_MM2_CLEANUP = function()
     end)
     pcall(restoreWorld)
     S.Player.Invis = false
+    pcall(invisDesync, false)
     pcall(invisRestore)
     pcall(function() UIS.MouseIconEnabled = MouseIconWas end)
     pcall(function() if CursorDraw then for _, l in ipairs(CursorDraw) do l:Remove() end end end)
