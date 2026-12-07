@@ -93,6 +93,10 @@ local S = {
             MaxDist=2000, ShowRoles=false },
     Aim = { Enabled=false, Key="MouseButton2", FOV=120, Smooth=3, Pred=0.165,
             WallCheck=false, Part="Head", ShowFOV=false, FOVColor={R=255,G=0,B=255}, Role="Any", TeamCheck=true },
+    Assist = { Enabled=false, FOV=200, Smooth=4, Pred=0.165, AutoAttack=true, AttackDelay=150,
+               WallCheck=false, Part="Head", ShowFOV=false, FOVColor={R=255,G=170,B=0}, Role="Any", TeamCheck=true, _atk=0 },
+    Killaura = { Enabled=false, Range=25, Delay=100, Pred=0.1, WallCheck=false, Part="HumanoidRootPart",
+                 Role="Any", TeamCheck=true, _atk=0 },
     Silent = { Enabled=false, FOV=150, Pred=0.1, HitChance=100, WallCheck=false, Part="Head",
                Role="Any", ShowFOV=false, FOVColor={R=0,G=200,B=255}, TeamCheck=true },
     Trigger = { Enabled=false, Delay=0.05, Role="Any", TeamCheck=true },
@@ -101,8 +105,7 @@ local S = {
     Hit = { Enabled=false, Marker=true, Sound=true, Effect=true, Particles=true, Damage=false,
             Color={R=255,G=255,B=255}, Size=10, Time=0.5 },
     FX = { Bloom=false, BloomI=1, Color=false, Sat=0.25, Contrast=0.15, Tint={R=255,G=255,B=255}, Rays=false },
-    Player = { WS=16, JP=50, Noclip=false, Fly=false, FlySpeed=60, BHop=false, InfJump=false, NoFall=false, Invis=false,
-               ChatSpam=false, ChatSpamDelay=1000, ChatSpamText="чемма что папеи деду в торпеду что бабки в тапке в зеркальной бронеты в зеркальном мире" },
+    Player = { WS=16, JP=50, Noclip=false, Fly=false, FlySpeed=60, BHop=false, InfJump=false, NoFall=false, Invis=false },
     World = { Fullbright=false, NoFog=false, NoShadows=false, CustomFOV=false, FOV=70, CustomTime=false, Time=14 },
     -- НОВОЕ: свечение игроков + растяг экрана
     Glow = { Enabled=false,
@@ -489,6 +492,7 @@ end)
 -- ========== FOV КРУГИ + АИМБОТ ==========
 local FOVCircle = HAS_DRAWING and newD("Circle", {Visible=false, Radius=S.Aim.FOV, Color=col(S.Aim.FOVColor), Thickness=1, Filled=false, Transparency=1}) or nil
 local SilentCircle = HAS_DRAWING and newD("Circle", {Visible=false, Radius=S.Silent.FOV, Color=col(S.Silent.FOVColor), Thickness=1, Filled=false, Transparency=1}) or nil
+local AssistCircle = HAS_DRAWING and newD("Circle", {Visible=false, Radius=S.Assist.FOV, Color=col(S.Assist.FOVColor), Thickness=1, Filled=false, Transparency=1}) or nil
 
 Bind(RunService.RenderStepped, function()
     if FOVCircle and not FOVCircle.__fake then
@@ -512,8 +516,8 @@ Bind(RunService.RenderStepped, function()
     end
 end)
 
--- ========== SILENT AIM ==========
-local SilentPos, SilentPart = nil, nil
+-- ========== SILENT AIM / КИЛЛАУРА ==========
+local SilentPos, SilentPart, KillPos, KillPart = nil, nil, nil, nil
 Bind(RunService.RenderStepped, function()
     if S.Silent.Enabled then
         local mp = UIS:GetMouseLocation()
@@ -539,12 +543,17 @@ do
 
         local oldIndex
         oldIndex = hookmetamethod(game, "__index", nc(function(self, key)
-            if HookAlive and S.Silent.Enabled and SilentPos and self == Mouse and not checkcaller() and silentRoll() then
-                if key == "Hit" then return CFrame.new(SilentPos) end
-                if key == "Target" then return SilentPart end
-                if key == "UnitRay" then
-                    local o = Camera.CFrame.Position
-                    return Ray.new(o, (SilentPos - o).Unit)
+            if HookAlive and self == Mouse and not checkcaller() then
+                local tp, tpart
+                if S.Silent.Enabled and SilentPos and silentRoll() then tp, tpart = SilentPos, SilentPart
+                elseif S.Killaura.Enabled and KillPos then tp, tpart = KillPos, KillPart end
+                if tp then
+                    if key == "Hit" then return CFrame.new(tp) end
+                    if key == "Target" then return tpart end
+                    if key == "UnitRay" then
+                        local o = Camera.CFrame.Position
+                        return Ray.new(o, (tp - o).Unit)
+                    end
                 end
             end
             return oldIndex(self, key)
@@ -553,22 +562,25 @@ do
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", nc(function(self, ...)
             local method = getnamecallmethod()
-            if HookAlive and S.Silent.Enabled and SilentPos and self == workspace and not checkcaller() then
+            local tp
+            if HookAlive and self == workspace and not checkcaller() then
+                if S.Silent.Enabled and SilentPos and silentRoll() then tp = SilentPos
+                elseif S.Killaura.Enabled and KillPos then tp = KillPos end
+            end
+            if tp then
+                local n = select("#", ...)
+                local args = {...}
                 if method == "Raycast" then
-                    local n = select("#", ...)
-                    local args = {...}
                     local origin, dir = args[1], args[2]
-                    if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" and silentRoll() then
-                        args[2] = (SilentPos - origin).Unit * dir.Magnitude
+                    if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" then
+                        args[2] = (tp - origin).Unit * dir.Magnitude
                         return oldNamecall(self, table.unpack(args, 1, n))
                     end
                 elseif method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList"
                     or method == "FindPartOnRayWithWhitelist" then
-                    local n = select("#", ...)
-                    local args = {...}
                     local ray = args[1]
-                    if typeof(ray) == "Ray" and silentRoll() then
-                        args[1] = Ray.new(ray.Origin, (SilentPos - ray.Origin).Unit * ray.Direction.Magnitude)
+                    if typeof(ray) == "Ray" then
+                        args[1] = Ray.new(ray.Origin, (tp - ray.Origin).Unit * ray.Direction.Magnitude)
                         return oldNamecall(self, table.unpack(args, 1, n))
                     end
                 end
@@ -612,6 +624,75 @@ Bind(RunService.RenderStepped, function()
             lastTrig = now; lastShot = now
             doClick()
         end
+    end
+end)
+
+-- ========== АИМ-АССИСТ (сам наводится и сам бьёт) ==========
+Bind(RunService.RenderStepped, function()
+    local A = S.Assist
+    if AssistCircle and not AssistCircle.__fake then
+        if A.Enabled and A.ShowFOV then
+            AssistCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+            AssistCircle.Radius = A.FOV; AssistCircle.Color = col(A.FOVColor); AssistCircle.Visible = true
+        else AssistCircle.Visible = false end
+    end
+    if not A.Enabled or MenuOpen or UIS:GetFocusedTextBox() then return end
+    local vp = Camera.ViewportSize
+    local pos = getTarget(A, Vector2.new(vp.X/2, vp.Y/2))
+    if not pos then return end
+    local goal = CFrame.new(Camera.CFrame.Position, pos)
+    Camera.CFrame = Camera.CFrame:Lerp(goal, 1 / math.max(A.Smooth, 1))
+    if A.AutoAttack then
+        local now = tick()
+        if now - (A._atk or 0) >= math.max(A.AttackDelay, 30) / 1000 then
+            A._atk = now; lastShot = now
+            doClick()
+        end
+    end
+end)
+
+-- ========== КИЛЛАУРА (камера не двигается, бьёт по ближайшему) ==========
+local function getTargetRange(cfg)
+    local myRoot = getRoot(LocalPlayer.Character)
+    if not myRoot then return nil end
+    local bestPos, bestPart, bestD = nil, nil, cfg.Range
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and isAlive(p) and roleOk(p, cfg.Role)
+            and not (cfg.TeamCheck and isTeammate(p)) then
+            local part = p.Character:FindFirstChild(cfg.Part) or getRoot(p.Character)
+            if part then
+                local d = (part.Position - myRoot.Position).Magnitude
+                if d <= bestD then
+                    local visible = true
+                    if cfg.WallCheck then
+                        local ignore = {p.Character}
+                        if LocalPlayer.Character then table.insert(ignore, LocalPlayer.Character) end
+                        local params = RaycastParams.new()
+                        params.FilterType = Enum.RaycastFilterType.Exclude
+                        params.FilterDescendantsInstances = ignore
+                        local o = myRoot.Position
+                        if workspace:Raycast(o, part.Position - o, params) then visible = false end
+                    end
+                    if visible then
+                        bestPos = part.Position + part.AssemblyLinearVelocity * cfg.Pred
+                        bestPart, bestD = part, d
+                    end
+                end
+            end
+        end
+    end
+    return bestPos, bestPart
+end
+
+Bind(RunService.RenderStepped, function()
+    local K = S.Killaura
+    if not K.Enabled or MenuOpen or UIS:GetFocusedTextBox() then KillPos, KillPart = nil, nil; return end
+    KillPos, KillPart = getTargetRange(K)
+    if not KillPos then return end
+    local now = tick()
+    if now - (K._atk or 0) >= math.max(K.Delay, 50) / 1000 then
+        K._atk = now; lastShot = now
+        doClick()
     end
 end)
 
@@ -1334,7 +1415,8 @@ local TR = {
         bloom="БЛУМ", bloomi="ИНТЕНСИВНОСТЬ", colorcor="ЦВЕТОКОРРЕКЦИЯ", sat="НАСЫЩЕННОСТЬ", contrast="КОНТРАСТ", rays="СОЛНЕЧНЫЕ ЛУЧИ",
         ws="СКОРОСТЬ ХОДЬБЫ", jp="СИЛА ПРЫЖКА", noclip="НОКЛИП", invis="НЕВИДИМОСТЬ", fly="ПОЛЁТ", flyspd="СКОРОСТЬ ПОЛЁТА",
         bhop="БАННИХОП", infj="БЕСКОНЕЧНЫЙ ПРЫЖОК", nofall="БЕЗ УРОНА ОТ ПАДЕНИЯ",
-        chatspam="АВТОЧАТ", chatspamdelay="ЗАДЕРЖКА (МС)", chattext="ТЕКСТ ЧАТА",
+        autoattack="АВТО-УДАР", range="РАДИУС АТАКИ", atkdelay="ЗАДЕРЖКА УДАРА",
+        s_assist="АИМ-АССИСТ", b_assist="АИМ-АССИСТ", s_killaura="КИЛЛАУРА", b_killaura="КИЛЛАУРА",
         fb="ФУЛБРАЙТ", nofog="БЕЗ ТУМАНА", nosh="БЕЗ ТЕНЕЙ", cfov="СВОЙ FOV", ctime="СВОЁ ВРЕМЯ", fovv="FOV", timev="ВРЕМЯ",
         run="ВЫПОЛНИТЬ", clear="ОЧИСТИТЬ",
         teamchk="ТИМ ЧЕК (НЕ ТРОГАТЬ СВОИХ)", s_prison="ТЮРЬМА", mark="МЕТКА ПОБЕГУШЕК (КРАСНЫЙ НИК)",
@@ -1365,7 +1447,8 @@ local TR = {
         bloom="BLOOM", bloomi="INTENSITY", colorcor="COLOR CORRECTION", sat="SATURATION", contrast="CONTRAST", rays="SUN RAYS",
         ws="WALK SPEED", jp="JUMP POWER", noclip="NOCLIP", invis="INVISIBLE", fly="FLY", flyspd="FLY SPEED",
         bhop="BUNNY HOP", infj="INFINITE JUMP", nofall="NO FALL DAMAGE",
-        chatspam="AUTO CHAT", chatspamdelay="DELAY (MS)", chattext="CHAT TEXT",
+        autoattack="AUTO ATTACK", range="ATTACK RANGE", atkdelay="ATTACK DELAY",
+        s_assist="AIM ASSIST", b_assist="AIM ASSIST", s_killaura="KILLAURA", b_killaura="KILLAURA",
         fb="FULLBRIGHT", nofog="NO FOG", nosh="NO SHADOWS", cfov="CUSTOM FOV", ctime="CUSTOM TIME", fovv="FOV", timev="TIME",
         run="EXECUTE", clear="CLEAR",
         teamchk="TEAM CHECK (IGNORE TEAMMATES)", s_prison="PRISON", mark="MARK ESCAPEES (RED NAME)",
@@ -2054,6 +2137,29 @@ do
     DropTile(s.R, "role", S.Aim, "Role", ROLES)
     TogTile(s.R, "teamchk", S.Aim, "TeamCheck")
 
+    local aa = NewSub(pgAim, "s_assist")
+    Banner(aa.Top, "b_assist", S.Assist, "Enabled")
+    SliderTile(aa.L, "fov", S.Assist, "FOV", 10, 800, 5)
+    SliderTile(aa.L, "smooth", S.Assist, "Smooth", 1, 20, 1)
+    SliderTile(aa.L, "pred", S.Assist, "Pred", 0, 0.5, 0.005)
+    TogTile(aa.L, "autoattack", S.Assist, "AutoAttack")
+    SliderTile(aa.R, "atkdelay", S.Assist, "AttackDelay", 30, 1000, 10)
+    DropTile(aa.R, "part", S.Assist, "Part", {"Head", "UpperTorso", "HumanoidRootPart", "LowerTorso"})
+    DropTile(aa.R, "role", S.Assist, "Role", ROLES)
+    TogTile(aa.R, "wall", S.Assist, "WallCheck")
+    TogTile(aa.R, "teamchk", S.Assist, "TeamCheck")
+    TogTile(aa.R, "showfov", S.Assist, "ShowFOV", {color = S.Assist.FOVColor})
+
+    local kk = NewSub(pgAim, "s_killaura")
+    Banner(kk.Top, "b_killaura", S.Killaura, "Enabled")
+    SliderTile(kk.L, "range", S.Killaura, "Range", 5, 100, 1)
+    SliderTile(kk.L, "atkdelay", S.Killaura, "Delay", 50, 1000, 10)
+    SliderTile(kk.L, "pred", S.Killaura, "Pred", 0, 0.5, 0.005)
+    DropTile(kk.L, "part", S.Killaura, "Part", {"HumanoidRootPart", "Head", "UpperTorso", "LowerTorso"})
+    DropTile(kk.R, "role", S.Killaura, "Role", ROLES)
+    TogTile(kk.R, "wall", S.Killaura, "WallCheck")
+    TogTile(kk.R, "teamchk", S.Killaura, "TeamCheck")
+
     local si = NewSub(pgAim, "s_silent")
     Banner(si.Top, "b_silent", S.Silent, "Enabled")
     SliderTile(si.L, "fov", S.Silent, "FOV", 10, 500, 5)
@@ -2129,34 +2235,6 @@ do
     TogTile(fx.R, "rays", S.FX, "Rays")
 end
 
--- ========== АВТОЧАТ (спам в чат) ==========
-local ChatSpamRunning = false
-local function sendChatMessage(msg)
-    if not msg or msg == "" then return end
-    pcall(function()
-        local tcs = game:GetService("TextChatService")
-        local chans = tcs and tcs:FindFirstChild("TextChannels")
-        local ch = chans and chans:FindFirstChild("RBXGeneral")
-        if ch then ch:SendAsync(msg) end
-    end)
-    pcall(function()
-        local rs = game:GetService("ReplicatedStorage")
-        local ev = rs and rs:FindFirstChild("DefaultChatSystemChatEvents")
-        local say = ev and ev:FindFirstChild("SayMessageRequest")
-        if say then say:FireServer(msg, "All") end
-    end)
-end
-local function chatSpamLoop()
-    while ChatSpamRunning do
-        if S.Player.ChatSpam then
-            sendChatMessage(S.Player.ChatSpamText)
-        end
-        local d = tonumber(S.Player.ChatSpamDelay) or 1000
-        if d < 50 then d = 50 end
-        task.wait(d / 1000)
-    end
-end
-
 -- Player
 do
     local s = NewSub(pgPlayer, "s_move")
@@ -2166,30 +2244,6 @@ do
     TogTile(s.R, "fly", S.Player, "Fly")
     TogTile(s.R, "noclip", S.Player, "Noclip")
     TogTile(s.R, "invis", S.Player, "Invis")
-    TogTile(s.R, "chatspam", S.Player, "ChatSpam", {settings = {
-        {key="chatspamdelay", tbl=S.Player, k="ChatSpamDelay", min=50, max=5000, step=50}},
-        onChange = function()
-            if S.Player.ChatSpam then
-                if not ChatSpamRunning then
-                    ChatSpamRunning = true
-                    task.spawn(chatSpamLoop)
-                end
-            else
-                ChatSpamRunning = false
-            end
-        end})
-    -- поле текста для авточата
-    do
-        local f = New("Frame", {Size=UDim2.new(1,0,0,40), BackgroundColor3=TH.Tile, BorderSizePixel=0}, s.R)
-        Corner(f, 3)
-        TLabel(f, "chattext", {Position=UDim2.fromOffset(12,0), Size=UDim2.new(0.32,0,1,0), TextSize=13})
-        local tb = New("TextBox", {Position=UDim2.new(0.32,8,0.5,-13), Size=UDim2.new(0.68,-20,0,26),
-            BackgroundColor3=Color3.fromRGB(14,14,14), TextColor3=TH.White, Text=S.Player.ChatSpamText,
-            Font=FONT, TextSize=12, ClearTextOnFocus=false, BorderSizePixel=0,
-            TextXAlignment=Enum.TextXAlignment.Left}, f)
-        Corner(tb, 3)
-        tb.FocusLost:Connect(function() S.Player.ChatSpamText = tb.Text end)
-    end
     TogTile(s.R, "bhop", S.Player, "BHop")
     TogTile(s.R, "infj", S.Player, "InfJump")
     TogTile(s.R, "nofall", S.Player, "NoFall")
@@ -2672,6 +2726,7 @@ _G.__SKEET_MM2_CLEANUP = function()
     pcall(purgeHighlights, "SkeetHit")
     pcall(function() if FOVCircle then FOVCircle:Remove() end end)
     pcall(function() if SilentCircle then SilentCircle:Remove() end end)
+    pcall(function() if AssistCircle then AssistCircle:Remove() end end)
     pcall(function() for _, l in ipairs(HM.lines) do l:Remove() end end)
     pcall(function() for _, e in ipairs(DmgList) do e.d:Remove() end end)
     Listening = nil
@@ -2686,8 +2741,9 @@ _G.__SKEET_MM2_CLEANUP = function()
     end)
     pcall(restoreWorld)
     S.Player.Invis = false
-    S.Player.ChatSpam = false
-    ChatSpamRunning = false
+    S.Killaura.Enabled = false
+    S.Assist.Enabled = false
+    KillPos, KillPart = nil, nil
     pcall(invisDesync, false)
     pcall(invisRestore)
     pcall(function() UIS.MouseIconEnabled = MouseIconWas end)
