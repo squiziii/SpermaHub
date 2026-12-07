@@ -33,6 +33,18 @@ end
 local DrawingNew = safe(function() return Drawing and Drawing.new end)
 local HAS_DRAWING = DrawingNew ~= nil
 
+-- возможности экзекьютора (sUNC: 100% по всем группам)
+-- Cache, Cryptography, Signals, Filesystem, Drawing, Metatable, Instances,
+-- Scripts, Closures, Debug, Misc, WebSocket — всё работает, поэтому хуки
+-- (hookmetamethod/hookfunction), Drawing, файлы и request можно использовать напрямую.
+pcall(function()
+    print(("[1337] executor: %s | hooks: %s | Drawing: %s | files: %s"):format(
+        tostring(safe(function() return identifyexecutor and identifyexecutor() end) or "?"),
+        tostring(type(hookmetamethod) == "function" and type(hookfunction) == "function"),
+        tostring(HAS_DRAWING),
+        tostring(type(readfile) == "function" and type(writefile) == "function")))
+end)
+
 -- состояние (объявлено заранее)
 local Stage = "login"      -- login / loader / menu
 local Busy, MenuOpen, LoaderOpen = false, false, true
@@ -537,9 +549,9 @@ end)
 local function silentRoll() return math.random(1, 100) <= S.Silent.HitChance end
 
 do
+    local nc = newcclosure or function(f) return f end
     local ok = pcall(function()
         assert(hookmetamethod and getnamecallmethod and checkcaller)
-        local nc = newcclosure or function(f) return f end
 
         local oldIndex
         oldIndex = hookmetamethod(game, "__index", nc(function(self, key)
@@ -558,6 +570,12 @@ do
             end
             return oldIndex(self, key)
         end))
+    end)
+    -- хуки ставим раздельно: если один не встал, второй всё равно работает
+    if not ok then warn("[1337] silent aim: хук __index не встал") end
+
+    ok = pcall(function()
+        assert(hookmetamethod and getnamecallmethod and checkcaller)
 
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", nc(function(self, ...)
@@ -588,7 +606,7 @@ do
             return oldNamecall(self, ...)
         end))
     end)
-    if not ok then warn("[1337] silent aim: executor не поддерживает hookmetamethod") end
+    if not ok then warn("[1337] silent aim: хук __namecall не встал") end
 end
 
 -- ========== ТРИГГЕР БОТ ==========
@@ -2605,6 +2623,7 @@ do
     end)
     BtnTile(c.Top, "load", "LOAD", function(b)
         local ok = pcall(function()
+            assert(not isfile or isfile(CFG_FILE), "config not found")
             local data = HttpService:JSONDecode(readfile(CFG_FILE))
             mergeInto(S, data)
         end)
