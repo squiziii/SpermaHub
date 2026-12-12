@@ -1,20 +1,27 @@
 -- ============================================================
--- SpermaHub | главный лоадер
--- По умолчанию грузит новую GUI (leet_gui.lua), логин leet / 1337.
--- Старый хаб: getgenv().SpermaHubOld = true перед запуском.
+-- SpermaHub | главный лоадер (Matcha LuaVM)
+-- Грузит leet_gui.lua, логин leet / 1337.
+-- Matcha: game:HttpGet не работает, поэтому httpget().
 -- ============================================================
 local BASE = "https://raw.githubusercontent.com/squiziii/SpermaHub/freebuff/92be46abb5d8f119bdfdcd1f/"
-local old = getgenv().SpermaHubOld == true
-local file = old and "neverlose_gui.lua" or "leet_gui.lua"
+local file = "leet_gui.lua"
 -- ?v= обходит кэш raw.githubusercontent, иначе после обновлений грузится старая версия
 local url = BASE .. file .. "?v=" .. tostring(os.time())
 
+local function fetch(u)
+    if type(httpget) == "function" then return httpget(u) end
+    if game and game.HttpGet then return game:HttpGet(u) end
+    error("no HTTP method")
+end
+
 local ok, err = pcall(function()
-    local src = game:HttpGet(url)
-    local fn, compileErr = loadstring(src, "=" .. file)
-    if not fn then error(compileErr, 0) end
+    local src = fetch(url)
+    if type(src) ~= "string" or src == "" then error("empty response") end
+    local fn = loadstring(src, "=" .. file)
+    if not fn then error("compile failed") end
     fn()
 end)
 if not ok then
-    warn("[SpermaHub] " .. file .. ": " .. tostring(err))
+    if type(notify) == "function" then pcall(notify, file .. ": " .. tostring(err), "SpermaHub", 6) end
+    pcall(function() print("[SpermaHub] " .. file .. ": " .. tostring(err)) end)
 end

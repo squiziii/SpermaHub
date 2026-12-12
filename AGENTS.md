@@ -1,46 +1,55 @@
-# SpermaHub / 1337 MM2 — заметки для агентов
+# SpermaHub — заметки для агентов
 
 ## Что это
-Roblox-хаб. Точка входа — `loader.lua`, он тянет `leet_gui.lua` (всё меню, ESP, аим, киллаура, инвиз, винлокеры).
-Запуск в игре:
+Roblox-хаб автофармов под Matcha LuaVM. Точка входа — `loader.lua`, он тянет `leet_gui.lua`.
+Запуск в игре (Matcha → Lua VM):
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuff/92be46abb5d8f119bdfdcd1f/loader.lua?v=1"))()
+loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuff/92be46abb5d8f119bdfdcd1f/loader.lua?v=1"))()
 ```
+
+## Что внутри
+- Логин `leet` / `1337`.
+- Реестр фармов `FARMS[placeId] = { name, run(ctx) }`.
+- Встроен фарм монет MM2 (PlaceId 142823291): ищет `CoinContainer` в модели карты, берёт ближайшую монету (Touch-часть), телепортирует `HumanoidRootPart` на неё и дергает `firetouchinterest`, если он есть.
+- Инструменты: скорость ходьбы, ноклип, невидимость, телепорт к ближайшему игроку.
+- JSON-конфиги (`writefile` / `readfile`), запуск Lua-кода, выгрузка.
+
+Аимбота, сайлента, триггера, хитбоксов, ESP и визуалов больше нет. Не возвращать без прямой просьбы.
+
+## Как добавить фарм
+Фарм — это функция для конкретного PlaceId:
+
+```lua
+setFarm(142823291, "MM2", function(ctx)
+    if ctx.stop() then return end
+    local p, dist = ctx.nearest(50)
+    if p then ctx.walk(ctx.root(p).Position) end
+end)
+```
+
+`ctx`: `delay` (сек), `alive`, `root`, `hum`, `nearest(maxDist)`, `tp(pos)`, `walk(pos)`, `click()`, `status(text)`, `now()`, `stop()`.
+Шаг вызывается раз в `farm_delay` мс, ошибка внутри `run` выключает фарм и пишет статус.
+
+Если экзекьютор не Matcha, этот файл не запустится: там нет `Instance.new`, хуков и ScreenGui.
 
 ## Правила
 - Ветка: только `freebuff/92be46abb5d8f119bdfdcd1f`. `main` не трогать.
-- Не править без просьбы: `click_bridge.lua`, `sperma.lua`, `sperma_src_rev35.lua`.
-- `neverlose_gui.lua`: только `Instance` + `TweenService` (никаких внешних API/Drawing).
-- `leet_gui.lua`: не вырезать систему Lua/конфигов/визуалов. Логин `leet` / `1337`. Курсор — синий, 2px.
-- Инвиз должен быть настоящим (Transparency + десинк `WorldStepMax`), без локального визуального обмана.
-- Лимит top-level locals в `leet_gui.lua` ~200: новые locals внутри `do ... end` и переиспользование существующих.
+- Не править без просьбы: `click_bridge.lua`, `sperma.lua`, `sperma_src_rev35.lua`, `neverlose_gui.lua`.
+- Лимит top-level locals ~200: новые locals внутри `do ... end`.
 
-## Экзекьютор (sUNC, проверено пользователем)
-Результат тестов инжектора: **100% по всем группам**, все проверки прошли.
-
-| Группа | Покрытие | Что есть |
-| --- | --- | --- |
-| Cache | 3/3 | `cache.iscached`, `cache.invalidate`, `cache.replace` |
-| Cryptography | 2/2 | `base64_encode`, `base64_decode` |
-| Signals | 2/2 | `replicatesignal`, `firesignal` |
-| Environment | 1/1 | `filtergc` |
-| Unknown Library | 1/1 | `decompile` |
-| WebSocket | 1/1 | `WebSocket.connect` |
-| Filesystem | 10/10 | `makefolder`, `delfile`, `isfolder`, `readfile`, `delfolder`, `writefile`, `isfile`, `listFiles`, `appendfile`, `loadfile` |
-| Drawing | 6/6 | `Drawing.Fonts`, `Drawing.new`, `setrenderproperty`, `getrenderproperty`, `cleardrawcache`, `isrenderobj` |
-| Metatable | 6/6 | `getrawmetatable`, `hookmetamethod`, `setrawmetatable`, `getnamecallmethod`, `setreadonly`, `isreadonly` |
-| Miscellaneous | 4/4 | `request`, `lz4compress`, `lz4decompress`, `identifyexecutor` |
-| Instances | 15/15 | `isscriptable`, `sethiddenproperty`, `setscriptable`, `gethiddenproperty`, `fireclickdetector`, `getnilinstances`, `getcustomasset`, `getconnections`, `cloneref`, `compareinstances`, `fireproximityprompt`, `gethui`, `getinstances`, `getcallbackvalue`, `firetouchinterest` |
-| Scripts | 13/13 | `getscriptbytecode`, `setthreadidentity`, `getscripts`, `getthreadidentity`, `getscriptclosure`, `getrunningscripts`, `getgc`, `getrenv`, `getloadedmodules`, `getscriptfromthread`, `getscripthash`, `getsenv`, `getgenv` |
-| Closures | 11/11 | `iscclosure`, `checkcaller`, `islclosure`, `restorefunction`, `loadstring`, `hookfunction`, `isexecutorclosure`, `getfunctionhash`, `getcallingscript`, `clonefunction`, `newcclosure` |
-| Debug | 11/11 | `debug.setconstant`, `debug.getprotos`, `debug.getupvalues`, `debug.getproto`, `debug.setupvalue`, `debug.getupvalue`, `debug.getinfo`, `debug.setstack`, `debug.getstack`, `debug.getconstant`, `debug.getconstants` |
-
-Практический вывод: silent aim / киллаура на `hookmetamethod(game, "__index"/"__namecall")` + `newcclosure` + `checkcaller` — рабочий вариант, ослабленные фолбэки не нужны. Drawing, файлы конфигов (`writefile`/`readfile`/`isfile`) и `request` можно использовать напрямую.
-При старте `leet_gui.lua` печатает в консоль имя экзекьютора и наличие хуков/Drawing/файлов.
+## Ограничения Matcha (важно для фармов)
+- `Instance.new` — нет. Только `Drawing`, `UI.AddTab` и правка существующих объектов.
+- `hookfunction` / `hookmetamethod` / `checkcaller` — нет.
+- `task.delay` и `task.defer` — no-op. Замена: `task.spawn(function() wait(t); ... end)`.
+- `game:HttpGet` — нет, только `httpget`.
+- `task.spawn(fn, ...)` не передаёт аргументы.
+- Файлы: только `.txt .lua .luau .json .cfg .dat .ini`.
+- `setfflag` — заглушка, инвиз только через `Transparency` + `LocalTransparencyModifier`.
+- Не уверен в свойстве — ставь через `pcall`.
+- Ввод: `iskeypressed(vk)`, `ismouse1pressed()`, `mouse1click()`.
 
 ## Проверка
-- Синтаксис Luau: `luau-compile --binary leet_gui.lua` (смотреть только exit code; вывод бинарный).
-  Установка при необходимости: `curl -fsSL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip && unzip -o -q /tmp/luau.zip -d /tmp/luaubin`
-- Моки для оффлайн-прогона лежат в `tools/` (`rbxmock.lua`, `quickcheck.py`, `runsim.py`) — для старых `sperma*.lua`, не для `leet_gui.lua`.
-- Живой Roblox недоступен в облаке: поведение в игре проверяет только пользователь.
+- Синтаксис: `luau-compile --binary leet_gui.lua` (смотреть только exit code, вывод бинарный).
+  Установка: `curl -fsSL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip && unzip -o -q /tmp/luau.zip -d /tmp/luaubin`
+- Живого Roblox и Matcha в облаке нет: поведение проверяет пользователь.
