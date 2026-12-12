@@ -300,8 +300,33 @@ local function push()
     end
 end
 
+-- экранный ярлык: видно, что скрипт жив, даже если вкладки нет
+local HUD, HUD_UNTIL, GUI_OK, GUI_ERR = nil, now() + 8, false, nil
 pcall(function()
-    UI.AddTab("SpermaHub", function(tab)
+    if type(Drawing) ~= "table" or type(Drawing.new) ~= "function" then return end
+    local t = Drawing.new("Text")
+    t.Text = "SpermaHub: загрузка..."
+    pcall(function() t.Color = Color3.new(0.45, 1, 0.55) end)
+    t.Outline = true
+    t.Center = false
+    t.Transparency = 1
+    t.Visible = true
+    pcall(function() t.Position = Vector2.new(12, 12) end)
+    pcall(function() t.Size = 16 end)
+    pcall(function() t.FontSize = 16 end)
+    HUD = t
+end)
+
+local function hudSet(text, good)
+    if not HUD then return end
+    pcall(function()
+        HUD.Text = tostring(text)
+        HUD.Color = good and Color3.new(0.45, 1, 0.55) or Color3.new(1, 0.45, 0.45)
+        HUD.Visible = true
+    end)
+end
+
+local function buildMenu(tab)
         local login = tab:Section("ВХОД", "Left")
         login:InputText(reg("login_user"), "Логин", "", function(v) C.login_user = v end)
         login:InputText(reg("login_pass"), "Пароль", "", function(v) C.login_pass = v end)
@@ -386,11 +411,39 @@ pcall(function()
         info:Text("Экзекьютор: " .. tostring(safe(function() return identifyexecutor() end) or "?"))
         info:Text("Статус: " .. STATUS)
         info:Button("Выгрузить", function() pcall(function() _G.__SPERMAHUB_CLEANUP() end) end)
-    end)
-end)
+end
+
+if type(UI) ~= "table" or type(UI.AddTab) ~= "function" then
+    GUI_ERR = "нет библиотеки UI — это не Matcha?"
+    hudSet("SpermaHub: " .. GUI_ERR, false)
+else
+    pcall(function() UI.RemoveTab("SpermaHub") end)
+    local okAdd, addErr = pcall(function() UI.AddTab("SpermaHub", function(tab)
+        local ok, err = pcall(buildMenu, tab)
+        if not ok and not GUI_ERR then
+            GUI_ERR = tostring(err)
+            hudSet("Меню упало: " .. GUI_ERR, false)
+            pcall(notify, "Меню упало: " .. GUI_ERR, "SpermaHub", 8)
+        end
+    end) end)
+    GUI_OK = okAdd
+    if not okAdd then
+        GUI_ERR = tostring(addErr)
+        hudSet("Вкладка не создана: " .. GUI_ERR, false)
+        pcall(notify, "Вкладка не создана: " .. GUI_ERR, "SpermaHub", 8)
+    else
+        hudSet("SpermaHub загружен. Открой меню Matcha (Insert) → вкладка SpermaHub", true)
+    end
+end
 
 -- ========== циклы ==========
 Bind(RunService.RenderStepped, function()
+    if HUD then
+        pcall(function()
+            HUD.Visible = (not GUI_OK) or now() < HUD_UNTIL
+            if GUI_ERR then HUD.Color = Color3.new(1, 0.45, 0.45) end
+        end)
+    end
     if not LOGGED then return end
     Camera = workspace.CurrentCamera or Camera
     pull()
@@ -419,6 +472,7 @@ _G.__SPERMAHUB_CLEANUP = function()
         end
     end)
     pcall(function() UI.RemoveTab("SpermaHub") end)
+    pcall(function() if HUD then HUD.Visible = false; HUD:Remove() end end)
     _G.__SPERMAHUB_LOADED = nil
 end
 
