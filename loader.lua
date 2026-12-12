@@ -1,11 +1,6 @@
--- ============================================================
--- SpermaHub | главный лоадер (Matcha LuaVM)
--- Грузит leet_gui.lua (без логина).
--- Matcha: game:HttpGet не работает, поэтому httpget().
--- ============================================================
+-- доларов иди нафек
 local BASE = "https://raw.githubusercontent.com/squiziii/SpermaHub/freebuff/92be46abb5d8f119bdfdcd1f/"
 local file = "leet_gui.lua"
--- ?v= обходит кэш raw.githubusercontent, иначе после обновлений грузится старая версия
 local url = BASE .. file .. "?v=" .. tostring(os.time())
 
 local function fetch(u)
