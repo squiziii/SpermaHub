@@ -1,7 +1,7 @@
 -- ============================================================
 -- SpermaHub | база автофармов (Matcha LuaVM)
 -- Без аимбота, сайлента, триггера, хитбоксов, ESP и визуалов.
--- Меню — UI.AddTab, логин leet / 1337.
+-- Меню — UI.AddTab. Логина нет.
 -- Новый фарм = функция в FARMS[placeId] (см. setFarm).
 -- ============================================================
 if _G.__SPERMAHUB_LOADED then pcall(function() _G.__SPERMAHUB_CLEANUP() end) end
@@ -32,16 +32,14 @@ end
 -- ========== настройки ==========
 local C = {}
 local DEFAULTS = {
-    login_user = "", login_pass = "",
     farm_on = false, farm_delay = 100, farm_module = 0,
-    mm2_on = false, mm2_range = 500,
+    reload_on = false, reload_cd = 800,
     ws = 16, noclip = false, invis = false, tp_nearest = false,
     cfg_name = "sperma_config",
     lua_code = "",
 }
 for k, v in pairs(DEFAULTS) do C[k] = v end
 
-local LOGGED = false
 local STATUS = "Фарм не выбран"
 local function setStatus(text)
     text = tostring(text)
@@ -126,7 +124,6 @@ local placeId = tostring(safe(function() return game.PlaceId end) or "0")
 local placeName = tostring(safe(function() return getgamename() end) or safe(function() return game.Name end) or "?")
 
 local nextFarmAt = 0
-local farmTimer = 0
 
 local function farmTick()
     if not C.farm_on then return end
@@ -143,78 +140,97 @@ local function farmTick()
     end
 end
 
--- ========== MM2: монеты ==========
-local MM2_PLACE = 142823291
-local MM2 = { visited = setmetatable({}, { __mode = "k" }), got = 0 }
+-- ========== авто-перезарядка ==========
+-- R по умолчанию — стандартная кнопка перезарядки в Roblox.
+local RELOAD_VK = 0x52
+local AMMO_ATTRS = { "Ammo", "CurrentAmmo", "Clip", "Magazine", "AmmoInMag", "AmmoCount", "Bullets" }
 
-local function mm2Container()
-    local kids = workspace:GetChildren()
-    for i = 1, #kids do
-        local cc = kids[i]:FindFirstChild("CoinContainer")
-        if cc then return cc end
+local AmmoCache = { tool = nil, list = nil, at = 0 }
+
+local function ammoNameOk(name)
+    local n = name:lower()
+    if n:find("max", 1, true) then return false end
+    if n:find("ammo", 1, true) or n == "clip" or n == "magazine" or n == "bullets" or n == "bulletcount" then
+        return true
     end
-    for i = 1, #kids do
-        local cc = kids[i]:FindFirstChild("CoinContainer", true)
-        if cc then return cc end
+    return false
+end
+
+-- собирает все числовые поля с патронами у оружия в руках
+local function ammoSnapshot(tool)
+    local list = {}
+    for i = 1, #AMMO_ATTRS do
+        local a = AMMO_ATTRS[i]
+        local ok, v = pcall(function() return tool:GetAttribute(a) end)
+        if ok and type(v) == "number" then table.insert(list, { holder = tool, attr = a }) end
     end
-    return nil
-end
-
--- часть монеты, которая даёт Touch
-local function mm2TouchPart(coin)
-    local server = coin:FindFirstChild("Coin_Server")
-    if server and server:IsA("BasePart") then return server end
-    local touch = coin:FindFirstChildWhichIsA("TouchTransmitter", true)
-    if touch and touch.Parent and touch.Parent:IsA("BasePart") then return touch.Parent end
-    if coin:IsA("BasePart") then return coin end
-    local visual = coin:FindFirstChild("MainCoin", true) or coin:FindFirstChild("CoinVisual", true)
-    if visual and visual:IsA("BasePart") then return visual end
-    return nil
-end
-
-local function mm2Valid(coin)
-    if MM2.visited[coin] then return false end
-    local ok, collected = pcall(function() return coin:GetAttribute("Collected") end)
-    if ok and collected then return false end
-    local visual = coin:FindFirstChild("CoinVisual")
-    if visual and visual:IsA("BasePart") and visual.Transparency > 0.5 then return false end
-    return true
-end
-
-setFarm(MM2_PLACE, "MM2: монеты", function(ctx)
-    if not C.mm2_on then return end
-    local container = mm2Container()
-    if not container then ctx.status("Жду карту с монетами"); return end
-    local root = ctx.root(LocalPlayer)
-    if not root then return end
-
-    local best, bestD = nil, C.mm2_range
-    local coins = container:GetChildren()
-    for i = 1, #coins do
-        local coin = coins[i]
-        if mm2Valid(coin) then
-            local part = mm2TouchPart(coin)
-            local pos = part and part.Position
-            if pos then
-                local d = (pos - root.Position).Magnitude
-                if d <= bestD then best, bestD = { coin = coin, part = part, pos = pos }, d end
-            end
+    local d = tool:GetDescendants()
+    for i = 1, #d do
+        local v = d[i]
+        if v:IsA("IntValue") or v:IsA("NumberValue") then
+            if ammoNameOk(v.Name) then table.insert(list, { inst = v }) end
+        end
+        for j = 1, #AMMO_ATTRS do
+            local a = AMMO_ATTRS[j]
+            local ok, n = pcall(function() return v:GetAttribute(a) end)
+            if ok and type(n) == "number" then table.insert(list, { holder = v, attr = a }) end
         end
     end
-    if not best then return end
+    return list
+end
 
-    MM2.visited[best.coin] = true
-    pcall(function() root.CFrame = CFrame.new(best.pos + Vector3.new(0, 2.5, 0)) end)
-    if type(firetouchinterest) == "function" then
-        pcall(firetouchinterest, root, best.part, 0)
-        pcall(firetouchinterest, root, best.part, 1)
+-- возвращает число патронов в руках или nil, если оружия с патронами нет
+local function readAmmo()
+    local c = getChar(LocalPlayer)
+    local tool = c and c:FindFirstChildOfClass("Tool")
+    if not tool then
+        AmmoCache.tool, AmmoCache.list = nil, nil
+        return nil
     end
-    MM2.got = MM2.got + 1
-    ctx.status("Лечу к монете, шагов: " .. tostring(MM2.got))
-end)
+    if AmmoCache.tool ~= tool or AmmoCache.list == nil or now() - AmmoCache.at > 0.5 then
+        AmmoCache.tool, AmmoCache.at, AmmoCache.list = tool, now(), ammoSnapshot(tool)
+    end
+    local list = AmmoCache.list
+    local best = nil
+    for i = 1, #list do
+        local e = list[i]
+        local ok, v
+        if e.inst then
+            ok, v = pcall(function() return e.inst.Value end)
+        else
+            ok, v = pcall(function() return e.holder:GetAttribute(e.attr) end)
+        end
+        if ok and type(v) == "number" and (best == nil or v < best) then best = v end
+    end
+    return best
+end
+
+local function pressReload()
+    local key = RELOAD_VK
+    if type(keypress) == "function" then
+        pcall(keypress, key)
+        task.spawn(function() wait(0.05); pcall(function() keyrelease(key) end) end)
+    elseif type(keyclick) == "function" then
+        pcall(keyclick, key)
+    else
+        setStatus("Нет функции нажатия клавиш — перезарядка не работает")
+    end
+end
+
+local lastReloadAt = 0
+local function autoreloadTick()
+    if not C.reload_on then return end
+    local ammo = readAmmo()
+    if ammo == nil then return end
+    if ammo <= 0 and now() - lastReloadAt >= math.max(C.reload_cd, 100) / 1000 then
+        lastReloadAt = now()
+        pressReload()
+    end
+end
 
 -- ========== инструменты ==========
 local wsOn = false
+local toolsTimer = 0
 local HumBase = setmetatable({}, { __mode = "k" })
 local InvisSaved = setmetatable({}, { __mode = "k" })
 
@@ -263,7 +279,7 @@ local function updateTools()
     end
 
     if C.invis then
-        if now() - farmTimer > 0.2 then farmTimer = now(); invisApply() end
+        if now() - toolsTimer > 0.2 then toolsTimer = now(); invisApply() end
     elseif next(InvisSaved) ~= nil then
         invisRestore()
     end
@@ -327,18 +343,11 @@ local function hudSet(text, good)
 end
 
 local function buildMenu(tab)
-        local login = tab:Section("ВХОД", "Left")
-        login:InputText(reg("login_user"), "Логин", "", function(v) C.login_user = v end)
-        login:InputText(reg("login_pass"), "Пароль", "", function(v) C.login_pass = v end)
-        login:Button("ВОЙТИ", function()
-            if C.login_user == "leet" and C.login_pass == "1337" then
-                LOGGED = true
-                setStatus("Доступ разрешён")
-            else
-                LOGGED = false
-                setStatus("Неверный логин или пароль")
-            end
-        end)
+        local reload = tab:Section("АВТОРЕЛОАД", "Left")
+        reload:Toggle(reg("reload_on"), "Перезаряжать при 0 патронов", false)
+        reload:SliderInt(reg("reload_cd"), "Пауза между нажатиями, мс", 100, 5000, 800)
+        reload:Text("Жмёт R, когда в оружии 0 патронов")
+        reload:Button("Перезарядить сейчас", pressReload)
 
         local farm = tab:Section("АВТОФАРМ", "Left")
         farm:Text("Игра: " .. placeName .. "  (PlaceId " .. placeId .. ")")
@@ -349,21 +358,6 @@ local function buildMenu(tab)
             if farmInfo then setStatus("Модуль: " .. farmInfo.name) else setStatus("Модуля нет: " .. placeName) end
         end)
         farm:Text("Фармы добавляются под PlaceId")
-
-        local mm2 = tab:Section("MM2: МОНЕТЫ", "Right")
-        mm2:Toggle(reg("mm2_on"), "Фарм монет", false, function(v)
-            C.mm2_on = v
-            if v then
-                C.farm_on = true
-                pcall(UI.SetValue, "farm_on", true)
-            end
-        end)
-        mm2:SliderInt(reg("mm2_range"), "Макс. дистанция", 50, 3000, 500)
-        mm2:Text("Шагов к монетам: " .. tostring(MM2.got))
-        mm2:Button("Сбросить счётчик", function() MM2.got = 0 end)
-        mm2:Button("Сбросить монеты", function()
-            MM2.visited = setmetatable({}, { __mode = "k" })
-        end)
 
         local tools = tab:Section("ИНСТРУМЕНТЫ", "Right")
         tools:SliderInt(reg("ws"), "Скорость ходьбы", 16, 200, 16)
@@ -444,15 +438,14 @@ Bind(RunService.RenderStepped, function()
             if GUI_ERR then HUD.Color = Color3.new(1, 0.45, 0.45) end
         end)
     end
-    if not LOGGED then return end
     Camera = workspace.CurrentCamera or Camera
     pull()
     farmTick()
 end)
 
 Bind(RunService.Heartbeat, function()
-    if not LOGGED then return end
     updateTools()
+    autoreloadTick()
 end)
 
 Bind(Players.PlayerRemoving, function(p)
@@ -479,4 +472,4 @@ end
 if type(notify) ~= "function" then
     notify = function(msg) print("[SpermaHub] " .. tostring(msg)) end
 end
-pcall(notify, "Загружен. Логин: leet / 1337", "SpermaHub", 5)
+pcall(notify, "Загружен. Вкладка SpermaHub.", "SpermaHub", 5)

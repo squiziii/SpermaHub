@@ -9,9 +9,8 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 ```
 
 ## Что внутри
-- Логин `leet` / `1337`.
-- Реестр фармов `FARMS[placeId] = { name, run(ctx) }`.
-- Встроен фарм монет MM2 (PlaceId 142823291): ищет `CoinContainer` в модели карты, берёт ближайшую монету (Touch-часть), телепортирует `HumanoidRootPart` на неё и дергает `firetouchinterest`, если он есть.
+- Реестр фармов `FARMS[placeId] = { name, run(ctx) }` (готовых фармов сейчас нет).
+- Авто-перезарядка: видит 0 патронов в оружии в руках и жмёт `R` (`keypress(0x52)`).
 - Инструменты: скорость ходьбы, ноклип, невидимость, телепорт к ближайшему игроку.
 - JSON-конфиги (`writefile` / `readfile`), запуск Lua-кода, выгрузка.
 
@@ -21,7 +20,7 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 Фарм — это функция для конкретного PlaceId:
 
 ```lua
-setFarm(142823291, "MM2", function(ctx)
+setFarm(PLACE_ID, "Название", function(ctx)
     if ctx.stop() then return end
     local p, dist = ctx.nearest(50)
     if p then ctx.walk(ctx.root(p).Position) end
@@ -45,6 +44,7 @@ end)
 - `game:HttpGet` — нет, только `httpget`.
 - `task.spawn(fn, ...)` не передаёт аргументы.
 - Файлы: только `.txt .lua .luau .json .cfg .dat .ini`.
+- Нажатия клавиш: `keypress(vk)` + `keyrelease(vk)`, VK-коды Windows (R = 0x52).
 - `setfflag` — заглушка, инвиз только через `Transparency` + `LocalTransparencyModifier`.
 - Не уверен в свойстве — ставь через `pcall`.
 - Ввод: `iskeypressed(vk)`, `ismouse1pressed()`, `mouse1click()`.

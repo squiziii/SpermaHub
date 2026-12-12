@@ -1,6 +1,6 @@
 -- ============================================================
 -- SpermaHub | главный лоадер (Matcha LuaVM)
--- Грузит leet_gui.lua, логин leet / 1337.
+-- Грузит leet_gui.lua (без логина).
 -- Matcha: game:HttpGet не работает, поэтому httpget().
 -- ============================================================
 local BASE = "https://raw.githubusercontent.com/squiziii/SpermaHub/freebuff/92be46abb5d8f119bdfdcd1f/"
