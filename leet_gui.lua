@@ -1,8 +1,4 @@
--- ============================================================
--- SpermaHub | меню Matcha LuaVM
--- Без логина, автофармов, инструментов, боевых и визуальных функций.
--- Осталось: быстрая перезарядка и рапид фаер (Da Hood), запуск Lua-кода, конфиги.
--- ============================================================
+доларов пр
 if _G.__SPERMAHUB_LOADED then pcall(function() _G.__SPERMAHUB_CLEANUP() end) end
 _G.__SPERMAHUB_LOADED = true
 
@@ -25,7 +21,6 @@ local function Bind(sig, fn)
     return c
 end
 
--- ========== настройки ==========
 local C = {}
 local DEFAULTS = {
     fast_reload = false, reload_cd = 50, reload_at = 0,
@@ -46,8 +41,6 @@ local function setStatus(text)
     if type(notify) == "function" then pcall(notify, STATUS, "SpermaHub", 4) else print("[SpermaHub] " .. STATUS) end
 end
 
--- ========== авто-перезарядка ==========
--- R по умолчанию — стандартная кнопка перезарядки в Roblox.
 local RELOAD_VK = 0x52
 local AMMO_ATTRS = { "Ammo", "CurrentAmmo", "Clip", "Magazine", "AmmoInMag", "AmmoCount", "Bullets" }
 
@@ -62,7 +55,6 @@ local function ammoNameOk(name)
     return false
 end
 
--- собирает все числовые поля с патронами у оружия в руках
 local function ammoSnapshot(tool)
     local list = {}
     for i = 1, #AMMO_ATTRS do
@@ -85,7 +77,6 @@ local function ammoSnapshot(tool)
     return list
 end
 
--- возвращает число патронов в руках или nil, если оружия с патронами нет
 local function readAmmo()
     local c = LocalPlayer and LocalPlayer.Character
     local tool = c and c:FindFirstChildOfClass("Tool")
@@ -175,7 +166,6 @@ local function rapidTick()
     end
 end
 
--- ========== меню ==========
 local SETTABLE = {}
 local SEEN = {}
 local function reg(id) if not SEEN[id] then SEEN[id] = true; table.insert(SETTABLE, id) end; return id end
@@ -198,7 +188,6 @@ local function push()
     end
 end
 
--- экранный ярлык: видно, что скрипт жив, даже если вкладки нет
 local HUD, HUD_UNTIL, GUI_OK, GUI_ERR = nil, now() + 8, false, nil
 pcall(function()
     if type(Drawing) ~= "table" or type(Drawing.new) ~= "function" then return end
@@ -295,7 +284,6 @@ else
     end
 end
 
--- ========== циклы ==========
 Bind(RunService.RenderStepped, function()
     if HUD then
         pcall(function()
@@ -311,7 +299,6 @@ Bind(RunService.Heartbeat, function()
     rapidTick()
 end)
 
--- ========== cleanup ==========
 _G.__SPERMAHUB_CLEANUP = function()
     for _, c in ipairs(Conns) do pcall(function() c:Disconnect() end) end
     table.clear(Conns)
