@@ -1,7 +1,7 @@
 # SpermaHub — заметки для агентов
 
 ## Что это
-Roblox-хаб автофармов под Matcha LuaVM. Точка входа — `loader.lua`, он тянет `leet_gui.lua`.
+Лёгкое меню под Matcha LuaVM. Точка входа — `loader.lua`, он тянет `leet_gui.lua`.
 Запуск в игре (Matcha → Lua VM):
 
 ```lua
@@ -9,35 +9,17 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 ```
 
 ## Что внутри
-- Реестр фармов `FARMS[placeId] = { name, run(ctx) }` (готовых фармов сейчас нет).
 - Авто-перезарядка: видит 0 патронов в оружии в руках и жмёт `R` (`keypress(0x52)`).
-- Инструменты: скорость ходьбы, ноклип, невидимость, телепорт к ближайшему игроку.
 - JSON-конфиги (`writefile` / `readfile`), запуск Lua-кода, выгрузка.
 
-Аимбота, сайлента, триггера, хитбоксов, ESP и визуалов больше нет. Не возвращать без прямой просьбы.
-
-## Как добавить фарм
-Фарм — это функция для конкретного PlaceId:
-
-```lua
-setFarm(PLACE_ID, "Название", function(ctx)
-    if ctx.stop() then return end
-    local p, dist = ctx.nearest(50)
-    if p then ctx.walk(ctx.root(p).Position) end
-end)
-```
-
-`ctx`: `delay` (сек), `alive`, `root`, `hum`, `nearest(maxDist)`, `tp(pos)`, `walk(pos)`, `click()`, `status(text)`, `now()`, `stop()`.
-Шаг вызывается раз в `farm_delay` мс, ошибка внутри `run` выключает фарм и пишет статус.
-
-Если экзекьютор не Matcha, этот файл не запустится: там нет `Instance.new`, хуков и ScreenGui.
+Логина, автофармов, инструментов, аимбота, сайлента, триггера, хитбоксов, ESP и визуалов нет. Не возвращать без прямой просьбы.
 
 ## Правила
 - Ветка: только `freebuff/92be46abb5d8f119bdfdcd1f`. `main` не трогать.
 - Не править без просьбы: `click_bridge.lua`, `sperma.lua`, `sperma_src_rev35.lua`, `neverlose_gui.lua`.
 - Лимит top-level locals ~200: новые locals внутри `do ... end`.
 
-## Ограничения Matcha (важно для фармов)
+## Ограничения Matcha
 - `Instance.new` — нет. Только `Drawing`, `UI.AddTab` и правка существующих объектов.
 - `hookfunction` / `hookmetamethod` / `checkcaller` — нет.
 - `task.delay` и `task.defer` — no-op. Замена: `task.spawn(function() wait(t); ... end)`.
@@ -45,7 +27,6 @@ end)
 - `task.spawn(fn, ...)` не передаёт аргументы.
 - Файлы: только `.txt .lua .luau .json .cfg .dat .ini`.
 - Нажатия клавиш: `keypress(vk)` + `keyrelease(vk)`, VK-коды Windows (R = 0x52).
-- `setfflag` — заглушка, инвиз только через `Transparency` + `LocalTransparencyModifier`.
 - Не уверен в свойстве — ставь через `pcall`.
 - Ввод: `iskeypressed(vk)`, `ismouse1pressed()`, `mouse1click()`.
 
