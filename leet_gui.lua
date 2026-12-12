@@ -1,7 +1,7 @@
 -- ============================================================
 -- SpermaHub | меню Matcha LuaVM
 -- Без логина, автофармов, инструментов, боевых и визуальных функций.
--- Осталось: авто-перезарядка, запуск Lua-кода, конфиги.
+-- Осталось: быстрая перезарядка и рапид фаер (Da Hood), запуск Lua-кода, конфиги.
 -- ============================================================
 if _G.__SPERMAHUB_LOADED then pcall(function() _G.__SPERMAHUB_CLEANUP() end) end
 _G.__SPERMAHUB_LOADED = true
@@ -28,10 +28,14 @@ end
 -- ========== настройки ==========
 local C = {}
 local DEFAULTS = {
-    reload_on = false, reload_cd = 800,
+    fast_reload = false, reload_cd = 50, reload_at = 0,
+    rapid_on = false, rapid_delay = 40, rapid_hold = true,
     cfg_name = "sperma_config",
     lua_code = "",
 }
+
+local DAHOOD_PLACE = "2788229376"
+local placeId = tostring(safe(function() return game.PlaceId end) or "0")
 for k, v in pairs(DEFAULTS) do C[k] = v end
 
 local STATUS = "Готово"
@@ -120,13 +124,32 @@ local function pressReload()
 end
 
 local lastReloadAt = 0
-local function autoreloadTick()
-    if not C.reload_on then return end
+local function fastReloadTick()
+    if not C.fast_reload then return end
     local ammo = readAmmo()
     if ammo == nil then return end
-    if ammo <= 0 and now() - lastReloadAt >= math.max(C.reload_cd, 100) / 1000 then
-        lastReloadAt = now()
-        pressReload()
+    if ammo > C.reload_at then return end
+    if now() - lastReloadAt < math.max(C.reload_cd, 10) / 1000 then return end
+    lastReloadAt = now()
+    pressReload()
+end
+
+-- ========== рапид фаер ==========
+local lastShotAt = 0
+local function rapidTick()
+    if not C.rapid_on then return end
+    if C.rapid_hold and type(ismouse1pressed) == "function" and not ismouse1pressed() then
+        lastShotAt = now()
+        return
+    end
+    local t = now()
+    local gap = math.max(C.rapid_delay, 10) / 1000
+    if lastShotAt > t or t - lastShotAt > 0.5 then lastShotAt = t end
+    local shots = 0
+    while t - lastShotAt >= gap and shots < 5 do
+        lastShotAt = lastShotAt + gap
+        doClick()
+        shots = shots + 1
     end
 end
 
@@ -180,11 +203,18 @@ local function hudSet(text, good)
 end
 
 local function buildMenu(tab)
-        local reload = tab:Section("АВТОРЕЛОАД", "Left")
-        reload:Toggle(reg("reload_on"), "Перезаряжать при 0 патронов", false)
-        reload:SliderInt(reg("reload_cd"), "Пауза между нажатиями, мс", 100, 5000, 800)
-        reload:Text("Жмёт R, когда в оружии 0 патронов")
+        local reload = tab:Section("DA HOOD: ПЕРЕЗАРЯДКА", "Left")
+        reload:Text(placeId == DAHOOD_PLACE and "Игра: Da Hood" or ("Игра: другая (PlaceId " .. placeId .. ")"))
+        reload:Toggle(reg("fast_reload"), "Быстрая перезарядка", false)
+        reload:Toggle(reg("rapid_on"), "Рапид фаер", false)
+        reload:SliderInt(reg("reload_at"), "Перезарядка при патронах ≤", 0, 100, 0)
+        reload:SliderInt(reg("reload_cd"), "Задержка R, мс", 10, 1000, 50)
         reload:Button("Перезарядить сейчас", pressReload)
+
+        local rapid = tab:Section("РАПИД ФАЕР", "Right")
+        rapid:SliderInt(reg("rapid_delay"), "Интервал выстрела, мс", 10, 500, 40)
+        rapid:Toggle(reg("rapid_hold"), "Только при зажатой ЛКМ", true)
+        rapid:Text("Стреляет сам, пока держишь ЛКМ")
 
         local luaSec = tab:Section("LUA", "Right")
         luaSec:InputText(reg("lua_code"), "Код", "", function(v) C.lua_code = v end)
@@ -261,7 +291,8 @@ Bind(RunService.RenderStepped, function()
 end)
 
 Bind(RunService.Heartbeat, function()
-    autoreloadTick()
+    fastReloadTick()
+    rapidTick()
 end)
 
 -- ========== cleanup ==========
