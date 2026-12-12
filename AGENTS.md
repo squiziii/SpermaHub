@@ -13,6 +13,7 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 - Рапид фаер: частит `mouse1click()`, пока зажата ЛКМ (интервал по слайдеру).
 - Бинды инвентаря: слоты 1–0, по умолчанию одноимённые цифры, переназначение на клавишу или кнопку мыши; бинд шлёт цифру слота через `keypress`.
 - JSON-конфиги (`writefile` / `readfile`), запуск Lua-кода, выгрузка.
+- `leet_obf.lua` — зашифрованная копия меню. Пересобрать: `python3 tools/obfuscate.py leet_gui.lua leet_obf.lua`. Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
 
 Логина, автофармов, инструментов, аимбота, сайлента, триггера, хитбоксов, ESP и визуалов нет. Не возвращать без прямой просьбы.
 
