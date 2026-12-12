@@ -135,6 +135,25 @@ local function fastReloadTick()
 end
 
 -- ========== рапид фаер ==========
+local function doClick()
+    if type(mouse1click) == "function" then
+        pcall(mouse1click)
+        return true
+    end
+    if type(mouse1press) == "function" and type(mouse1release) == "function" then
+        pcall(mouse1press)
+        pcall(mouse1release)
+        return true
+    end
+    if type(keypress) == "function" then
+        pcall(keypress, 0x01)
+        pcall(keyrelease, 0x01)
+        return true
+    end
+    setStatus("Нет функции клика — рапид фаер не работает")
+    return false
+end
+
 local lastShotAt = 0
 local function rapidTick()
     if not C.rapid_on then return end
@@ -148,7 +167,10 @@ local function rapidTick()
     local shots = 0
     while t - lastShotAt >= gap and shots < 5 do
         lastShotAt = lastShotAt + gap
-        doClick()
+        if not doClick() then
+            lastShotAt = t
+            return
+        end
         shots = shots + 1
     end
 end
