@@ -203,22 +203,20 @@ local function hudSet(text, good)
 end
 
 local function buildMenu(tab)
-        local reload = tab:Section("DA HOOD: ПЕРЕЗАРЯДКА", "Left")
-        reload:Text(placeId == DAHOOD_PLACE and "Игра: Da Hood" or ("Игра: другая (PlaceId " .. placeId .. ")"))
-        reload:Toggle(reg("fast_reload"), "Быстрая перезарядка", false)
-        reload:Toggle(reg("rapid_on"), "Рапид фаер", false)
-        reload:SliderInt(reg("reload_at"), "Перезарядка при патронах ≤", 0, 100, 0)
-        reload:SliderInt(reg("reload_cd"), "Задержка R, мс", 10, 1000, 50)
-        reload:Button("Перезарядить сейчас", pressReload)
+        local main = tab:Section("ФУНКЦИИ", "Left")
 
-        local rapid = tab:Section("РАПИД ФАЕР", "Right")
-        rapid:SliderInt(reg("rapid_delay"), "Интервал выстрела, мс", 10, 500, 40)
-        rapid:Toggle(reg("rapid_hold"), "Только при зажатой ЛКМ", true)
-        rapid:Text("Стреляет сам, пока держишь ЛКМ")
+        main:Text(placeId == DAHOOD_PLACE and "Игра: Da Hood" or ("Игра: другая (PlaceId " .. placeId .. ")"))
+        main:Toggle(reg("fast_reload"), "Быстрая перезарядка", false)
+        main:Toggle(reg("rapid_on"), "Рапид фаер", false)
+        main:SliderInt(reg("reload_at"), "Перезарядка при патронах ≤", 0, 100, 0)
+        main:SliderInt(reg("reload_cd"), "Задержка R, мс", 10, 1000, 50)
+        main:SliderInt(reg("rapid_delay"), "Интервал выстрела, мс", 10, 500, 40)
+        main:Toggle(reg("rapid_hold"), "Рапид только при зажатой ЛКМ", true)
+        main:Button("Перезарядить сейчас", pressReload)
+        main:Text("Экзекьютор: " .. tostring(safe(function() return identifyexecutor() end) or "?"))
 
-        local luaSec = tab:Section("LUA", "Right")
-        luaSec:InputText(reg("lua_code"), "Код", "", function(v) C.lua_code = v end)
-        luaSec:Button("Выполнить", function()
+        main:InputText(reg("lua_code"), "Код", "", function(v) C.lua_code = v end)
+        main:Button("Выполнить", function()
             if C.lua_code == "" then return end
             local chunk = loadstring(C.lua_code)
             if not chunk then setStatus("Ошибка компиляции"); return end
@@ -226,9 +224,8 @@ local function buildMenu(tab)
             setStatus(ok and "Код выполнен" or ("Ошибка: " .. tostring(err)))
         end)
 
-        local cfg = tab:Section("КОНФИГИ", "Right")
-        cfg:InputText(reg("cfg_name"), "Имя файла", "sperma_config", function(v) C.cfg_name = v end)
-        cfg:Button("Сохранить", function()
+        main:InputText(reg("cfg_name"), "Имя файла", "sperma_config", function(v) C.cfg_name = v end)
+        main:Button("Сохранить", function()
             local data = {}
             for k, v in pairs(C) do
                 local tv = type(v)
@@ -237,7 +234,7 @@ local function buildMenu(tab)
             local ok, err = pcall(function() writefile(C.cfg_name .. ".json", HttpService:JSONEncode(data)) end)
             setStatus(ok and "Конфиг сохранён" or ("Ошибка: " .. tostring(err)))
         end)
-        cfg:Button("Загрузить", function()
+        main:Button("Загрузить", function()
             local ok, err = pcall(function()
                 local file = C.cfg_name .. ".json"
                 if type(isfile) == "function" and not isfile(file) then error("файл не найден") end
@@ -250,10 +247,7 @@ local function buildMenu(tab)
             setStatus(ok and "Конфиг загружен" or ("Ошибка: " .. tostring(err)))
         end)
 
-        local info = tab:Section("ИНФО", "Left")
-        info:Text("Экзекьютор: " .. tostring(safe(function() return identifyexecutor() end) or "?"))
-        info:Text("Статус: " .. STATUS)
-        info:Button("Выгрузить", function() pcall(function() _G.__SPERMAHUB_CLEANUP() end) end)
+        main:Button("Выгрузить", function() pcall(function() _G.__SPERMAHUB_CLEANUP() end) end)
 end
 
 if type(UI) ~= "table" or type(UI.AddTab) ~= "function" then
