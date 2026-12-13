@@ -13,7 +13,7 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 - Рапид фаер: частит `mouse1click()`, пока зажата ЛКМ (интервал по слайдеру).
 - Бинды инвентаря: слоты 1–0, по умолчанию одноимённые цифры, переназначение на клавишу или кнопку мыши; бинд шлёт цифру слота через `keypress`.
 - JSON-конфиги (`writefile` / `readfile`), запуск Lua-кода, выгрузка.
-- `leet_obf.lua` — зашифрованная копия меню. Пересобрать: `python3 tools/obfuscate.py leet_gui.lua leet_obf.lua`. Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
+- `leet_obf.lua` — обфусцированная копия меню (Prometheus, VM + шифрование строк + control-flow flattening, ~1.4 МБ). Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
 
 Логина, автофармов, инструментов, аимбота, сайлента, триггера, хитбоксов, ESP и визуалов нет. Не возвращать без прямой просьбы.
 
@@ -35,5 +35,6 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 
 ## Проверка
 - Синтаксис: `luau-compile --binary leet_gui.lua` (смотреть только exit code, вывод бинарный).
+- Мок-загрузка (меню, виджеты, пара кадров): `/tmp/venv/bin/python tools/bootcheck.py leet_obf.lua` (нужен `pip install lupa` в venv).
   Установка: `curl -fsSL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip && unzip -o -q /tmp/luau.zip -d /tmp/luaubin`
 - Живого Roblox и Matcha в облаке нет: поведение проверяет пользователь.
