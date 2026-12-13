@@ -1,14 +1,13 @@
 -- Конфиг Prometheus для сборки leet_obf.lua (Luau).
--- Сборка: prometheus-lua --config tools/prometheus.cfg.lua --LuaU --out leet_obf.lua leet_gui.lua
+-- Без Vmify и AntiTamper: экзекьюторы на них ругаются ("detected").
+-- Сборка: tools/build_obf.sh
 return {
     LuaVersion = "LuaU",
     VarNamePrefix = "",
     NameGenerator = "MangledShuffled",
     PrettyPrint = false,
     Steps = {
-        { Name = "Vmify", Settings = {} },
-        { Name = "EncryptStrings", Settings = { HoistVmStrings = true } },
-        { Name = "AntiTamper", Settings = { UseDebug = false } },
+        { Name = "EncryptStrings", Settings = {} },
         {
             Name = "ConstantArray",
             Settings = {
@@ -19,7 +18,7 @@ return {
                 LocalWrapperThreshold = 0,
             },
         },
-        { Name = "Cff", Settings = { ExcludeVm = true } },
+        { Name = "Cff", Settings = {} },
         { Name = "NumbersToExpressions", Settings = {} },
     },
 }

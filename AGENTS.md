@@ -13,7 +13,7 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 - Рапид фаер: частит `mouse1click()`, пока зажата ЛКМ (интервал по слайдеру).
 - Бинды инвентаря: слоты 1–0, по умолчанию одноимённые цифры, переназначение на клавишу или кнопку мыши; бинд шлёт цифру слота через `keypress`.
 - JSON-конфиги (`writefile` / `readfile`), запуск Lua-кода, выгрузка.
-- `leet_obf.lua` — обфусцированная копия меню (Prometheus, VM + шифрование строк + control-flow flattening, ~1.4 МБ). Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
+- `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). ~190 КБ. Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
 
 Логина, автофармов, инструментов, аимбота, сайлента, триггера, хитбоксов, ESP и визуалов нет. Не возвращать без прямой просьбы.
 
