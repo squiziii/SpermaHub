@@ -28,6 +28,8 @@ local DEFAULTS = {
     cfg_name = "sperma_config",
     lua_code = "",
     ai_prompt = "",
+    ai_url = "https://openrouter.ai/api/v1/chat/completions",
+    ai_model = "openai/gpt-4o-mini",
 }
 
 local DAHOOD_PLACE = "2788229376"
@@ -224,6 +226,113 @@ do
         return v
     end
 
+    local KEYFILE = "sperma_ai.txt"
+    local KEY = ""
+    local AI_STATUS = "ключ не задан"
+
+    local function trim(s)
+        return (tostring(s):gsub("^%s+", ""):gsub("%s+$", ""))
+    end
+
+    if type(readfile) == "function" then
+        local ok, v = pcall(readfile, KEYFILE)
+        if ok and type(v) == "string" then KEY = trim(v) end
+        if KEY ~= "" then AI_STATUS = "ключ загружен из " .. KEYFILE end
+    end
+
+    function AI.hasKey() return KEY ~= "" end
+    function AI.status() return AI_STATUS end
+
+    function AI.setKey(k)
+        KEY = trim(k or "")
+        if KEY == "" then AI_STATUS = "ключ пустой"; return end
+        local ok, err = pcall(function() writefile(KEYFILE, KEY) end)
+        AI_STATUS = ok and ("ключ сохранён в " .. KEYFILE) or ("ключ не сохранён: " .. tostring(err))
+        setStatus("ИИ: " .. AI_STATUS)
+    end
+
+    local RULES = "Функции меню и диапазоны: fast_reload (true/false) быстрая перезарядка; " ..
+        "reload_at (0..100) при каком числе патронов жать R; reload_cd (10..1000 мс) задержка R; " ..
+        "rapid_on (true/false) рапид фаер; rapid_delay (10..500 мс) интервал выстрела; " ..
+        "rapid_hold (true/false) рапид только при зажатой ЛКМ."
+
+    local SYSTEM = "Ты помощник меню SpermaHub в Roblox Da Hood. " .. RULES ..
+        " Отвечай только JSON без пояснений: {\"say\":\"короткий ответ по-русски\",\"set\":{\"имя\":значение}}. " ..
+        "В set клади только то, что просил пользователь. Если менять нечего, set пустой."
+
+    local function applySet(set)
+        local changed = {}
+        if type(set) ~= "table" then return changed end
+        for k, v in pairs(set) do
+            if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) and k ~= "ai_url" and k ~= "ai_model" then
+                if type(v) == "number" then
+                    if k == "reload_at" then v = clamp(v, 0, 100)
+                    elseif k == "reload_cd" then v = clamp(v, 10, 1000)
+                    elseif k == "rapid_delay" then v = clamp(v, 10, 500) end
+                end
+                C[k] = v
+                table.insert(changed, k .. "=" .. tostring(v))
+            end
+        end
+        if #changed > 0 then push() end
+        return changed
+    end
+
+    local function stripFence(s)
+        s = tostring(s)
+        local a, b = s:find("```")
+        if a then
+            local rest = s:sub(b + 1):gsub("^%w*\n", "")
+            local c = rest:find("```")
+            if c then rest = rest:sub(1, c - 1) end
+            return trim(rest)
+        end
+        return trim(s)
+    end
+
+    local function cloudAsk(text)
+        AI_STATUS = "думаю..."
+        if KEY == "" then AI_STATUS = "ключ не задан"; return "Нет ключа API. Вставь его в поле «AI: ключ API»." end
+        if type(httppost) ~= "function" then AI_STATUS = "нет httppost"; return "Этот экзекьютор не умеет httppost." end
+
+        local body = HttpService:JSONEncode({
+            model = C.ai_model,
+            temperature = 0.2,
+            messages = {
+                { role = "system", content = SYSTEM },
+                { role = "user", content = text },
+            },
+        })
+        local headers = { ["Authorization"] = "Bearer " .. KEY, ["X-Title"] = "SpermaHub" }
+        local ok, resp = pcall(httppost, C.ai_url, body, "application/json", headers)
+        if not ok or type(resp) ~= "string" or resp == "" then
+            AI_STATUS = "нет ответа от API"
+            return "API не ответил (" .. tostring(ok and "пусто" or resp) .. ")"
+        end
+        local okDec, data = pcall(function() return HttpService:JSONDecode(resp) end)
+        if not okDec or type(data) ~= "table" then AI_STATUS = "плохой JSON"; return "API вернул не JSON." end
+        if data.error then
+            AI_STATUS = "ошибка API"
+            return "Ошибка API: " .. tostring(data.error.message or data.error)
+        end
+        local content = data.choices and data.choices[1] and data.choices[1].message and data.choices[1].message.content
+        if type(content) ~= "string" then AI_STATUS = "пустой ответ"; return "API вернул пустой ответ." end
+
+        local raw = stripFence(content)
+        local okParse, obj = pcall(function() return HttpService:JSONDecode(raw) end)
+        if not okParse or type(obj) ~= "table" then
+            AI_STATUS = "ответ без JSON"
+            return raw
+        end
+        local changed = applySet(obj.set)
+        AI_STATUS = #changed > 0 and ("применил: " .. table.concat(changed, ", ")) or "ответил без изменений"
+        local say = tostring(obj.say or "Готово")
+        if #changed > 0 then say = say .. " (" .. table.concat(changed, ", ") .. ")" end
+        return say
+    end
+
+    function AI.cloudAsk(text) return cloudAsk(text) end
+
     function AI.help()
         local msg = "Примеры: «включи рапид», «выключи перезарядку», «рапид 25», «перезарядка 30 мс», «перезарядка при 5 патронах», «выключи всё»"
         setStatus(msg)
@@ -312,8 +421,21 @@ local function buildMenu(tab)
 
         main:Text("ИИ-помощник: напиши словами, что настроить")
         main:InputText(reg("ai_prompt"), "Запрос", "", function(v) C.ai_prompt = v end)
-        main:Button("Применить запрос", function() setStatus(AI.ask(C.ai_prompt or "")) end)
+        main:Button("Применить запрос", function()
+            local text = C.ai_prompt or ""
+            if AI.hasKey() and type(task.spawn) == "function" then
+                setStatus("ИИ: думаю...")
+                task.spawn(function() setStatus(AI.cloudAsk(text)) end)
+            else
+                setStatus(AI.ask(text))
+            end
+        end)
         main:Button("Что умеет ИИ", AI.help)
+
+        main:Text("Свой ключ API (OpenRouter или любой OpenAI-совместимый)")
+        main:InputText("ai_key", "AI: ключ API", "", function(v) AI.setKey(v) end)
+        main:InputText(reg("ai_model"), "AI: модель", "openai/gpt-4o-mini", function(v) C.ai_model = v end)
+        main:InputText(reg("ai_url"), "AI: URL API", "https://openrouter.ai/api/v1/chat/completions", function(v) C.ai_url = v end)
 
         main:Text("Экзекьютор: " .. tostring(safe(function() return identifyexecutor() end) or "?"))
 
