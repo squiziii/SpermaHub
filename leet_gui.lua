@@ -25,11 +25,9 @@ local C = {}
 local DEFAULTS = {
     fast_reload = false, reload_cd = 50, reload_at = 0,
     rapid_on = false, rapid_delay = 40, rapid_hold = true,
-    inv_on = false,
-    ib1 = 0x31, ib2 = 0x32, ib3 = 0x33, ib4 = 0x34, ib5 = 0x35,
-    ib6 = 0x36, ib7 = 0x37, ib8 = 0x38, ib9 = 0x39, ib10 = 0x30,
     cfg_name = "sperma_config",
     lua_code = "",
+    ai_prompt = "",
 }
 
 local DAHOOD_PLACE = "2788229376"
@@ -169,95 +167,6 @@ local function rapidTick()
     end
 end
 
--- ========== инвентарь 1..0 и бинды ==========
-local INV = {}
-do
-    local SLOT_VK = {}
-    for i = 1, 9 do SLOT_VK[i] = 0x30 + i end
-    SLOT_VK[10] = 0x30
-
-    local NAMES = {
-        [0x30] = "0", [0x31] = "1", [0x32] = "2", [0x33] = "3", [0x34] = "4",
-        [0x35] = "5", [0x36] = "6", [0x37] = "7", [0x38] = "8", [0x39] = "9",
-        [0x01] = "ЛКМ", [0x02] = "ПКМ", [0x04] = "СКМ", [0x05] = "Мышка 4", [0x06] = "Мышка 5",
-        [0x20] = "Пробел", [0x0D] = "Enter", [0x09] = "Tab", [0x1B] = "Esc",
-        [0x10] = "Shift", [0x11] = "Ctrl", [0x12] = "Alt",
-        [0x25] = "Стрелка влево", [0x26] = "Стрелка вверх", [0x27] = "Стрелка вправо", [0x28] = "Стрелка вниз",
-    }
-    for c = 0x41, 0x5A do NAMES[c] = string.char(c) end
-    for f = 1, 12 do NAMES[0x6F + f] = "F" .. f end
-
-    local SCAN = { 0x01, 0x02, 0x04, 0x05, 0x06, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x20, 0x0D, 0x09, 0x1B, 0x10, 0x11, 0x12 }
-    for c = 0x41, 0x5A do table.insert(SCAN, c) end
-    for f = 1, 12 do table.insert(SCAN, 0x6F + f) end
-
-    local down = {}
-    local captureSlot, capturePhase = nil, nil
-
-    local function isDown(vk)
-        if vk == 0x01 then return safe(ismouse1pressed) == true end
-        if vk == 0x02 and type(ismouse2pressed) == "function" then return safe(ismouse2pressed) == true end
-        if type(iskeypressed) ~= "function" then return false end
-        return safe(iskeypressed, vk) == true
-    end
-
-    local function tapKey(vk)
-        if type(keypress) ~= "function" then
-            setStatus("Нет keypress — смена слота не работает")
-            return
-        end
-        pcall(keypress, vk)
-        task.spawn(function() wait(0.03); pcall(function() keyrelease(vk) end) end)
-    end
-
-    function INV.keyName(vk)
-        return NAMES[vk] or ("VK " .. tostring(vk))
-    end
-
-    function INV.startBind(slot)
-        captureSlot, capturePhase = slot, "up"
-        setStatus("Слот " .. slot .. ": нажми новую клавишу")
-    end
-
-    function INV.tick()
-        if captureSlot then
-            if capturePhase == "up" then
-                local busy = false
-                for i = 1, #SCAN do if isDown(SCAN[i]) then busy = true; break end end
-                if not busy then capturePhase = "down" end
-                return
-            end
-            for i = 1, #SCAN do
-                local vk = SCAN[i]
-                local d = isDown(vk)
-                if d and not down[vk] then
-                    C["ib" .. captureSlot] = vk
-                    setStatus("Слот " .. captureSlot .. " → " .. INV.keyName(vk))
-                    captureSlot = nil
-                    return
-                end
-            end
-            return
-        end
-
-        if C.inv_on then
-            for slot = 1, 10 do
-                local vk = C["ib" .. slot]
-                if type(vk) == "number" and vk > 0 then
-                    local d = isDown(vk)
-                    if d and not down[vk] then tapKey(SLOT_VK[slot]) end
-                    down[vk] = d
-                end
-            end
-        end
-
-        for i = 1, #SCAN do
-            local vk = SCAN[i]
-            down[vk] = isDown(vk)
-        end
-    end
-end
-
 -- ========== меню ==========
 local SETTABLE = {}
 local SEEN = {}
@@ -278,6 +187,89 @@ local function push()
         if type(v) == "boolean" or type(v) == "number" or type(v) == "string" then
             pcall(UI.SetValue, id, v)
         end
+    end
+end
+
+-- ========== ии-помощник по функциям ==========
+local AI = {}
+do
+    local TARGETS = {
+        { keys = { "патрон", "ammo", "bullets" }, num = "reload_at", lo = 0, hi = 100, label = "порог патронов для R" },
+        { keys = { "рапид", "rapid", "скорострел", "фаст", "быстр" }, toggle = "rapid_on", num = "rapid_delay", lo = 10, hi = 500, label = "рапид фаер", unit = " мс" },
+        { keys = { "перезар", "reload" }, toggle = "fast_reload", num = "reload_cd", lo = 10, hi = 1000, label = "быстрая перезарядка", unit = " мс" },
+        { keys = { "зажат", "удерж", "hold" }, toggle = "rapid_hold", label = "рапид только при зажатой ЛКМ" },
+    }
+    local OFF = { "выкл", "отключ", "убери", "стоп", "не надо", "off", "disable", "false" }
+    local ON = { "вкл", "вруб", "включ", "запуст", "врубай", "on", "enable", "true" }
+
+    local function hasAny(s, list)
+        for i = 1, #list do if s:find(list[i], 1, true) then return true end end
+        return false
+    end
+
+    local function pickTarget(s)
+        local best, bestLen = nil, 0
+        for i = 1, #TARGETS do
+            for j = 1, #TARGETS[i].keys do
+                local k = TARGETS[i].keys[j]
+                if s:find(k, 1, true) and #k > bestLen then best, bestLen = TARGETS[i], #k end
+            end
+        end
+        return best
+    end
+
+    local function clamp(v, lo, hi)
+        if v < lo then return lo end
+        if v > hi then return hi end
+        return v
+    end
+
+    function AI.help()
+        local msg = "Примеры: «включи рапид», «выключи перезарядку», «рапид 25», «перезарядка 30 мс», «перезарядка при 5 патронах», «выключи всё»"
+        setStatus(msg)
+    end
+
+    function AI.ask(text)
+        local s = tostring(text or ""):lower()
+        if s == "" then return "Напиши запрос: например «включи рапид 25»" end
+
+        local on = hasAny(s, ON)
+        local off = hasAny(s, OFF)
+        if off then on = false elseif not on then on = true end
+
+        local num = tonumber(s:match("%-?%d+%.?%d*"))
+
+        if num and s:find("патрон", 1, true) and not s:find("рапид", 1, true) then
+            C.reload_at = clamp(num, 0, 100)
+            push()
+            return "Порог патронов для R: " .. tostring(C.reload_at)
+        end
+
+        if s:find("всё", 1, true) or s:find("все", 1, true) then
+            C.fast_reload, C.rapid_on = on, on
+            push()
+            return on and "Включил все функции" or "Выключил все функции"
+        end
+
+        local t = pickTarget(s)
+        if not t then
+            return "Не понял. Напиши «помощь» или нажми «Что умеет ИИ»"
+        end
+
+        local parts = {}
+        if t.toggle then
+            C[t.toggle] = on
+            table.insert(parts, t.label .. ": " .. (on and "вкл" or "выкл"))
+        end
+        if t.num and num then
+            C[t.num] = clamp(num, t.lo, t.hi)
+            table.insert(parts, t.label .. ": " .. tostring(C[t.num]) .. (t.unit or ""))
+        end
+        if #parts == 0 then
+            return "Для «" .. t.label .. "» нужно слово вкл/выкл или число"
+        end
+        push()
+        return table.concat(parts, "; ")
     end
 end
 
@@ -318,12 +310,10 @@ local function buildMenu(tab)
         main:Toggle(reg("rapid_hold"), "Рапид только при зажатой ЛКМ", true)
         main:Button("Перезарядить сейчас", pressReload)
 
-        main:Toggle(reg("inv_on"), "Бинды инвентаря 1–0", false)
-        for slot = 1, 10 do
-            local s = slot
-            main:Button("Назначить слот " .. (s < 10 and s or "0"), function() INV.startBind(s) end)
-        end
-        main:Text("Бинд жмёт цифру слота. Мышка тоже: ЛКМ, ПКМ, СКМ, 4, 5")
+        main:Text("ИИ-помощник: напиши словами, что настроить")
+        main:InputText(reg("ai_prompt"), "Запрос", "", function(v) C.ai_prompt = v end)
+        main:Button("Применить запрос", function() setStatus(AI.ask(C.ai_prompt or "")) end)
+        main:Button("Что умеет ИИ", AI.help)
 
         main:Text("Экзекьютор: " .. tostring(safe(function() return identifyexecutor() end) or "?"))
 
@@ -398,7 +388,6 @@ end)
 Bind(RunService.Heartbeat, function()
     fastReloadTick()
     rapidTick()
-    INV.tick()
 end)
 
 _G.__SPERMAHUB_CLEANUP = function()

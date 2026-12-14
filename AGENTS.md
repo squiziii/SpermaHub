@@ -11,7 +11,7 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 ## Что внутри
 - Быстрая перезарядка (Da Hood, PlaceId 2788229376): при нуле патронов частит `R` (`keypress(0x52)`), задержка по слайдеру.
 - Рапид фаер: частит `mouse1click()`, пока зажата ЛКМ (интервал по слайдеру).
-- Бинды инвентаря: слоты 1–0, по умолчанию одноимённые цифры, переназначение на клавишу или кнопку мыши; бинд шлёт цифру слота через `keypress`.
+- ИИ-помощник: поле «Запрос» + кнопка «Применить запрос». Разбирает фразы («включи рапид», «рапид 25», «перезарядка 30 мс», «перезарядка при 5 патронах», «выключи всё») и ставит значения в `C`, затем `push()` в UI. Это правила-ключевые слова, без сети. Тест: `/tmp/venv/bin/python tools/aitest.py`.
 - JSON-конфиги (`writefile` / `readfile`), запуск Lua-кода, выгрузка.
 - `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). ~190 КБ. Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
 
