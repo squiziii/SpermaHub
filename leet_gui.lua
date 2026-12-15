@@ -4,7 +4,6 @@ _G.__SPERMAHUB_LOADED = true
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local HttpService = game:GetService("HttpService")
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
     for _ = 1, 100 do wait(0.1); LocalPlayer = Players.LocalPlayer; if LocalPlayer then break end end
@@ -23,17 +22,14 @@ end
 
 local C = {}
 local DEFAULTS = {
-    fast_reload = false, reload_cd = 50, reload_at = 0,
-    rapid_on = false, rapid_delay = 40, rapid_hold = true,
-    cfg_name = "sperma_config",
-    lua_code = "",
-    ai_prompt = "",
-    ai_url = "https://openrouter.ai/api/v1/chat/completions",
-    ai_model = "openai/gpt-4o-mini",
+    esp_on = false,
+    mace_on = false,
+    mace_range = 20,
+    wc_delay = 250,
+    wc_vk = 0x47,
+    wc_name = "Wind Charge",
+    mace_name = "Mace",
 }
-
-local DAHOOD_PLACE = "2788229376"
-local placeId = tostring(safe(function() return game.PlaceId end) or "0")
 for k, v in pairs(DEFAULTS) do C[k] = v end
 
 local STATUS = "Готово"
@@ -44,92 +40,33 @@ local function setStatus(text)
     if type(notify) == "function" then pcall(notify, STATUS, "SpermaHub", 4) else print("[SpermaHub] " .. STATUS) end
 end
 
-local RELOAD_VK = 0x52
-local AMMO_ATTRS = { "Ammo", "CurrentAmmo", "Clip", "Magazine", "AmmoInMag", "AmmoCount", "Bullets" }
+-- ========== клавиши и бинд ==========
+local KEYNAMES = {
+    [0x01] = "ЛКМ", [0x02] = "ПКМ", [0x04] = "СКМ", [0x05] = "Мышь 4", [0x06] = "Мышь 5",
+    [0x20] = "Пробел", [0x0D] = "Enter", [0x09] = "Tab", [0x1B] = "Esc",
+    [0x10] = "Shift", [0x11] = "Ctrl", [0x12] = "Alt",
+    [0x25] = "Стрелка влево", [0x26] = "Стрелка вверх", [0x27] = "Стрелка вправо", [0x28] = "Стрелка вниз",
+}
+for c = 0x41, 0x5A do KEYNAMES[c] = string.char(c) end
+for f = 1, 12 do KEYNAMES[0x6F + f] = "F" .. f end
+for d = 0, 9 do KEYNAMES[0x30 + d] = tostring(d) end
 
-local AmmoCache = { tool = nil, list = nil, at = 0 }
+local SCAN = { 0x01, 0x02, 0x04, 0x05, 0x20, 0x0D, 0x09, 0x10, 0x11, 0x12, 0x25, 0x26, 0x27, 0x28 }
+for c = 0x41, 0x5A do table.insert(SCAN, c) end
+for f = 1, 12 do table.insert(SCAN, 0x6F + f) end
 
-local function ammoNameOk(name)
-    local n = name:lower()
-    if n:find("max", 1, true) then return false end
-    if n:find("ammo", 1, true) or n == "clip" or n == "magazine" or n == "bullets" or n == "bulletcount" then
-        return true
-    end
-    return false
+local function keyName(vk)
+    return KEYNAMES[vk] or ("VK " .. tostring(vk))
 end
 
-local function ammoSnapshot(tool)
-    local list = {}
-    for i = 1, #AMMO_ATTRS do
-        local a = AMMO_ATTRS[i]
-        local ok, v = pcall(function() return tool:GetAttribute(a) end)
-        if ok and type(v) == "number" then table.insert(list, { holder = tool, attr = a }) end
-    end
-    local d = tool:GetDescendants()
-    for i = 1, #d do
-        local v = d[i]
-        if v:IsA("IntValue") or v:IsA("NumberValue") then
-            if ammoNameOk(v.Name) then table.insert(list, { inst = v }) end
-        end
-        for j = 1, #AMMO_ATTRS do
-            local a = AMMO_ATTRS[j]
-            local ok, n = pcall(function() return v:GetAttribute(a) end)
-            if ok and type(n) == "number" then table.insert(list, { holder = v, attr = a }) end
-        end
-    end
-    return list
+local function isDown(vk)
+    if vk == 0x01 then return safe(ismouse1pressed) == true end
+    if vk == 0x02 and type(ismouse2pressed) == "function" then return safe(ismouse2pressed) == true end
+    if type(iskeypressed) ~= "function" then return false end
+    return safe(iskeypressed, vk) == true
 end
 
-local function readAmmo()
-    local c = LocalPlayer and LocalPlayer.Character
-    local tool = c and c:FindFirstChildOfClass("Tool")
-    if not tool then
-        AmmoCache.tool, AmmoCache.list = nil, nil
-        return nil
-    end
-    if AmmoCache.tool ~= tool or AmmoCache.list == nil or now() - AmmoCache.at > 0.5 then
-        AmmoCache.tool, AmmoCache.at, AmmoCache.list = tool, now(), ammoSnapshot(tool)
-    end
-    local list = AmmoCache.list
-    local best = nil
-    for i = 1, #list do
-        local e = list[i]
-        local ok, v
-        if e.inst then
-            ok, v = pcall(function() return e.inst.Value end)
-        else
-            ok, v = pcall(function() return e.holder:GetAttribute(e.attr) end)
-        end
-        if ok and type(v) == "number" and (best == nil or v < best) then best = v end
-    end
-    return best
-end
-
-local function pressReload()
-    local key = RELOAD_VK
-    if type(keypress) == "function" then
-        pcall(keypress, key)
-        task.spawn(function() wait(0.05); pcall(function() keyrelease(key) end) end)
-    elseif type(keyclick) == "function" then
-        pcall(keyclick, key)
-    else
-        setStatus("Нет функции нажатия клавиш — перезарядка не работает")
-    end
-end
-
-local lastReloadAt = 0
-local function fastReloadTick()
-    if not C.fast_reload then return end
-    local ammo = readAmmo()
-    if ammo == nil then return end
-    if ammo > C.reload_at then return end
-    if now() - lastReloadAt < math.max(C.reload_cd, 10) / 1000 then return end
-    lastReloadAt = now()
-    pressReload()
-end
-
--- ========== рапид фаер ==========
-local function doClick()
+local function clickMouse()
     if type(mouse1click) == "function" then
         pcall(mouse1click)
         return true
@@ -144,28 +81,315 @@ local function doClick()
         pcall(keyrelease, 0x01)
         return true
     end
-    setStatus("Нет функции клика — рапид фаер не работает")
     return false
 end
 
-local lastShotAt = 0
-local function rapidTick()
-    if not C.rapid_on then return end
-    if C.rapid_hold and type(ismouse1pressed) == "function" and not ismouse1pressed() then
-        lastShotAt = now()
-        return
+-- ========== предметы: заряд ветра и мейс ==========
+local WIND_KEYS = { "wind charge", "windcharge", "wind_charge", "ветрян", "заряд ветра", "ветер" }
+local MACE_KEYS = { "mace", "булав", "мейс", "палиц" }
+
+local function nameMatch(itemName, custom, keys)
+    local n = tostring(itemName or ""):lower()
+    if custom and custom ~= "" and n:find(custom:lower(), 1, true) then return true end
+    for i = 1, #keys do
+        if n:find(keys[i], 1, true) then return true end
     end
-    local t = now()
-    local gap = math.max(C.rapid_delay, 10) / 1000
-    if lastShotAt > t or t - lastShotAt > 0.5 then lastShotAt = t end
-    local shots = 0
-    while t - lastShotAt >= gap and shots < 5 do
-        lastShotAt = lastShotAt + gap
-        if not doClick() then
-            lastShotAt = t
+    return false
+end
+
+local function findTool(keys, custom)
+    local char = LocalPlayer and LocalPlayer.Character
+    if char then
+        local d = char:GetDescendants()
+        for i = 1, #d do
+            local v = d[i]
+            if v:IsA("Tool") and nameMatch(v.Name, custom, keys) then return v end
+        end
+    end
+    local bp = LocalPlayer and LocalPlayer:FindFirstChildOfClass("Backpack")
+    if not bp then bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack") end
+    if bp then
+        local d = bp:GetDescendants()
+        for i = 1, #d do
+            local v = d[i]
+            if v:IsA("Tool") and nameMatch(v.Name, custom, keys) then return v end
+        end
+    end
+    return nil
+end
+
+local function equipTool(tool)
+    local char = LocalPlayer and LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not char or not hum or not tool then return false end
+    pcall(function() hum:EquipTool(tool) end)
+    if tool.Parent == char then return true end
+    pcall(function() tool.Parent = char end)
+    return tool.Parent == char
+end
+
+local function nearestEnemy(pos, range)
+    local best, bestD = nil, tonumber(range) or 20
+    local list = safe(function() return Players:GetPlayers() end) or {}
+    for i = 1, #list do
+        local plr = list[i]
+        if plr ~= LocalPlayer then
+            local ch = plr.Character
+            local root = ch and ch:FindFirstChild("HumanoidRootPart")
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            if root and (not hum or hum.Health > 0) then
+                local d = (root.Position - pos).Magnitude
+                if d <= bestD then best, bestD = plr, d end
+            end
+        end
+    end
+    return best, bestD
+end
+
+-- ========== авто мейс ==========
+local MaceUntil = 0
+local lastMaceAt = 0
+
+local function maceTick()
+    local combo = now() < MaceUntil
+    if not C.mace_on and not combo then return end
+    if now() - lastMaceAt < 0.15 then return end
+    local char = LocalPlayer and LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not root or (hum and hum.Health <= 0) then return end
+    local v = safe(function() return root.AssemblyLinearVelocity end)
+    if v == nil then v = safe(function() return root.Velocity end) end
+    local vy = 0
+    if v ~= nil then
+        local ok, y = pcall(function() return v.Y end)
+        if ok and type(y) == "number" then vy = y end
+    end
+    if vy > -1 then return end
+    local target = nearestEnemy(root.Position, C.mace_range)
+    if not target then return end
+    local heldMace = false
+    local d = char:GetDescendants()
+    for i = 1, #d do
+        local t = d[i]
+        if t:IsA("Tool") and t.Parent == char and nameMatch(t.Name, C.mace_name, MACE_KEYS) then
+            heldMace = true
+            break
+        end
+    end
+    if not heldMace then
+        local mace = findTool(MACE_KEYS, C.mace_name)
+        if mace then
+            equipTool(mace)
+            lastMaceAt = now()
             return
         end
-        shots = shots + 1
+        if not combo then return end
+    end
+    if clickMouse() then lastMaceAt = now() end
+end
+
+-- ========== бинд: заряд ветра → мейс ==========
+local ComboBusy = false
+
+local function windCombo()
+    if ComboBusy then return end
+    if type(task) ~= "table" or type(task.spawn) ~= "function" then
+        setStatus("Нет task.spawn — бинд не работает")
+        return
+    end
+    ComboBusy = true
+    task.spawn(function()
+        local char = LocalPlayer and LocalPlayer.Character
+        if not char then ComboBusy = false; return end
+        local wc = findTool(WIND_KEYS, C.wc_name)
+        if wc then
+            equipTool(wc)
+            wait(0.12)
+            local used = false
+            local okA, act = pcall(function() return wc.Activate end)
+            if okA and type(act) == "function" then
+                used = pcall(function() wc:Activate() end)
+            end
+            if not used then clickMouse() end
+            setStatus("Заряд ветра → мейс")
+        else
+            setStatus("Заряд ветра не найден (ищу «" .. tostring(C.wc_name) .. "»)")
+        end
+        wait(math.max(C.wc_delay, 50) / 1000)
+        local mace = findTool(MACE_KEYS, C.mace_name)
+        if mace and char == LocalPlayer.Character then
+            equipTool(mace)
+            wait(0.08)
+        end
+        MaceUntil = now() + 3
+        ComboBusy = false
+    end)
+end
+
+local Capturing, CapturePhase = false, nil
+local BindDown = {}
+
+local function startBind()
+    Capturing, CapturePhase = true, "up"
+    for i = 1, #SCAN do BindDown[SCAN[i]] = nil end
+    BindDown[0x1B] = nil
+    setStatus("Нажми новую клавишу для бинда (Esc — отмена)")
+end
+
+local function bindTick()
+    if Capturing then
+        if CapturePhase == "up" then
+            local busy = false
+            for i = 1, #SCAN do if isDown(SCAN[i]) then busy = true; break end end
+            if not busy then CapturePhase = "down" end
+            return
+        end
+        local esc = isDown(0x1B)
+        if esc and not BindDown[0x1B] then
+            Capturing = false
+            BindDown[0x1B] = true
+            setStatus("Бинд отменён")
+            return
+        end
+        BindDown[0x1B] = esc
+        for i = 1, #SCAN do
+            local vk = SCAN[i]
+            local d = isDown(vk)
+            local prev = BindDown[vk]
+            BindDown[vk] = d
+            if d and not prev then
+                C.wc_vk = vk
+                Capturing = false
+                setStatus("Бинд: заряд ветра + авто мейс → " .. keyName(vk))
+                return
+            end
+        end
+        return
+    end
+    local vk = C.wc_vk
+    if type(vk) == "number" and vk > 0 then
+        local d = isDown(vk)
+        if d and not BindDown[vk] then windCombo() end
+        BindDown[vk] = d
+    end
+end
+
+-- ========== ESP на игроков (как в Minecraft) ==========
+local ESP = { frames = {} }
+
+local function hideFrame(fr)
+    pcall(function()
+        fr.boxOut.Visible = false
+        fr.boxIn.Visible = false
+        fr.nameT.Visible = false
+        fr.hpBg.Visible = false
+        fr.hpFg.Visible = false
+    end)
+end
+
+local function removeFrame(plr)
+    local fr = ESP.frames[plr]
+    if not fr then return end
+    pcall(function()
+        for _, d in pairs(fr) do d:Remove() end
+    end)
+    ESP.frames[plr] = nil
+end
+
+local function mkFrame(plr)
+    local ok, fr = pcall(function()
+        local boxOut = Drawing.new("Square")
+        boxOut.Filled = false
+        boxOut.Thickness = 3
+        boxOut.Color = Color3.new(0, 0, 0)
+        boxOut.ZIndex = 2
+        boxOut.Visible = false
+        local boxIn = Drawing.new("Square")
+        boxIn.Filled = false
+        boxIn.Thickness = 1
+        boxIn.Color = Color3.new(1, 1, 1)
+        boxIn.Transparency = 0.85
+        boxIn.ZIndex = 2
+        boxIn.Visible = false
+        local nameT = Drawing.new("Text")
+        nameT.Center = true
+        nameT.Outline = true
+        nameT.Color = Color3.new(1, 1, 1)
+        nameT.Size = 14
+        nameT.ZIndex = 3
+        nameT.Visible = false
+        local hpBg = Drawing.new("Square")
+        hpBg.Filled = true
+        hpBg.Color = Color3.new(0.08, 0.08, 0.08)
+        hpBg.ZIndex = 2
+        hpBg.Visible = false
+        local hpFg = Drawing.new("Square")
+        hpFg.Filled = true
+        hpFg.Color = Color3.new(0.3, 0.95, 0.35)
+        hpFg.ZIndex = 3
+        hpFg.Visible = false
+        return { boxOut = boxOut, boxIn = boxIn, nameT = nameT, hpBg = hpBg, hpFg = hpFg }
+    end)
+    if ok and fr then ESP.frames[plr] = fr end
+end
+
+local function espTick()
+    if type(Drawing) ~= "table" or type(Drawing.new) ~= "function" then return end
+    local cam = safe(function() return workspace.CurrentCamera end)
+    local list = safe(function() return Players:GetPlayers() end) or {}
+    for i = 1, #list do
+        local plr = list[i]
+        if plr ~= LocalPlayer then
+            local fr = ESP.frames[plr]
+            if not fr then mkFrame(plr); fr = ESP.frames[plr] end
+            if fr then
+                local ch = plr.Character
+                local root = ch and ch:FindFirstChild("HumanoidRootPart")
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                local shown = false
+                if C.esp_on and cam and root and (not hum or hum.Health > 0) then
+                    local okP, top, visTop, bot = pcall(function()
+                        local t, vt = cam:WorldToViewportPoint(root.Position + Vector3.new(0, 3, 0))
+                        local b = cam:WorldToViewportPoint(root.Position + Vector3.new(0, -3.5, 0))
+                        return t, vt, b
+                    end)
+                    if okP and top and bot and visTop then
+                        local h = math.abs(bot.Y - top.Y)
+                        if h >= 6 then
+                            local w = h * 0.62
+                            local x = top.X - w / 2
+                            local y = top.Y
+                            local cx = top.X
+                            local hp = hum and hum.Health or 100
+                            local maxhp = hum and math.max(hum.MaxHealth, 1) or 100
+                            local k = hp / maxhp
+                            if k < 0 then k = 0 elseif k > 1 then k = 1 end
+                            pcall(function()
+                                fr.boxOut.Position = Vector2.new(x, y)
+                                fr.boxOut.Size = Vector2.new(w, h)
+                                fr.boxOut.Visible = true
+                                fr.boxIn.Position = Vector2.new(x, y)
+                                fr.boxIn.Size = Vector2.new(w, h)
+                                fr.boxIn.Visible = true
+                                fr.nameT.Text = tostring(plr.Name)
+                                fr.nameT.Position = Vector2.new(cx, y - 18)
+                                fr.nameT.Visible = true
+                                fr.hpBg.Position = Vector2.new(x - 7, y)
+                                fr.hpBg.Size = Vector2.new(3, h)
+                                fr.hpBg.Visible = true
+                                fr.hpFg.Position = Vector2.new(x - 7, y + h * (1 - k))
+                                fr.hpFg.Size = Vector2.new(3, h * k)
+                                fr.hpFg.Color = Color3.new(1 - k * 0.85, k * 0.9, 0.2)
+                                fr.hpFg.Visible = true
+                            end)
+                            shown = true
+                        end
+                    end
+                end
+                if not shown then hideFrame(fr) end
+            end
+        end
     end
 end
 
@@ -189,196 +413,6 @@ local function push()
         if type(v) == "boolean" or type(v) == "number" or type(v) == "string" then
             pcall(UI.SetValue, id, v)
         end
-    end
-end
-
--- ========== ии-помощник по функциям ==========
-local AI = {}
-do
-    local TARGETS = {
-        { keys = { "патрон", "ammo", "bullets" }, num = "reload_at", lo = 0, hi = 100, label = "порог патронов для R" },
-        { keys = { "рапид", "rapid", "скорострел", "фаст", "быстр" }, toggle = "rapid_on", num = "rapid_delay", lo = 10, hi = 500, label = "рапид фаер", unit = " мс" },
-        { keys = { "перезар", "reload" }, toggle = "fast_reload", num = "reload_cd", lo = 10, hi = 1000, label = "быстрая перезарядка", unit = " мс" },
-        { keys = { "зажат", "удерж", "hold" }, toggle = "rapid_hold", label = "рапид только при зажатой ЛКМ" },
-    }
-    local OFF = { "выкл", "отключ", "убери", "стоп", "не надо", "off", "disable", "false" }
-    local ON = { "вкл", "вруб", "включ", "запуст", "врубай", "on", "enable", "true" }
-
-    local function hasAny(s, list)
-        for i = 1, #list do if s:find(list[i], 1, true) then return true end end
-        return false
-    end
-
-    local function pickTarget(s)
-        local best, bestLen = nil, 0
-        for i = 1, #TARGETS do
-            for j = 1, #TARGETS[i].keys do
-                local k = TARGETS[i].keys[j]
-                if s:find(k, 1, true) and #k > bestLen then best, bestLen = TARGETS[i], #k end
-            end
-        end
-        return best
-    end
-
-    local function clamp(v, lo, hi)
-        if v < lo then return lo end
-        if v > hi then return hi end
-        return v
-    end
-
-    local KEYFILE = "sperma_ai.txt"
-    local KEY = ""
-    local AI_STATUS = "ключ не задан"
-
-    local function trim(s)
-        return (tostring(s):gsub("^%s+", ""):gsub("%s+$", ""))
-    end
-
-    if type(readfile) == "function" then
-        local ok, v = pcall(readfile, KEYFILE)
-        if ok and type(v) == "string" then KEY = trim(v) end
-        if KEY ~= "" then AI_STATUS = "ключ загружен из " .. KEYFILE end
-    end
-
-    function AI.hasKey() return KEY ~= "" end
-    function AI.status() return AI_STATUS end
-
-    function AI.setKey(k)
-        KEY = trim(k or "")
-        if KEY == "" then AI_STATUS = "ключ пустой"; return end
-        local ok, err = pcall(function() writefile(KEYFILE, KEY) end)
-        AI_STATUS = ok and ("ключ сохранён в " .. KEYFILE) or ("ключ не сохранён: " .. tostring(err))
-        setStatus("ИИ: " .. AI_STATUS)
-    end
-
-    local RULES = "Функции меню и диапазоны: fast_reload (true/false) быстрая перезарядка; " ..
-        "reload_at (0..100) при каком числе патронов жать R; reload_cd (10..1000 мс) задержка R; " ..
-        "rapid_on (true/false) рапид фаер; rapid_delay (10..500 мс) интервал выстрела; " ..
-        "rapid_hold (true/false) рапид только при зажатой ЛКМ."
-
-    local SYSTEM = "Ты помощник меню SpermaHub в Roblox Da Hood. " .. RULES ..
-        " Отвечай только JSON без пояснений: {\"say\":\"короткий ответ по-русски\",\"set\":{\"имя\":значение}}. " ..
-        "В set клади только то, что просил пользователь. Если менять нечего, set пустой."
-
-    local function applySet(set)
-        local changed = {}
-        if type(set) ~= "table" then return changed end
-        for k, v in pairs(set) do
-            if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) and k ~= "ai_url" and k ~= "ai_model" then
-                if type(v) == "number" then
-                    if k == "reload_at" then v = clamp(v, 0, 100)
-                    elseif k == "reload_cd" then v = clamp(v, 10, 1000)
-                    elseif k == "rapid_delay" then v = clamp(v, 10, 500) end
-                end
-                C[k] = v
-                table.insert(changed, k .. "=" .. tostring(v))
-            end
-        end
-        if #changed > 0 then push() end
-        return changed
-    end
-
-    local function stripFence(s)
-        s = tostring(s)
-        local a, b = s:find("```")
-        if a then
-            local rest = s:sub(b + 1):gsub("^%w*\n", "")
-            local c = rest:find("```")
-            if c then rest = rest:sub(1, c - 1) end
-            return trim(rest)
-        end
-        return trim(s)
-    end
-
-    local function cloudAsk(text)
-        AI_STATUS = "думаю..."
-        if KEY == "" then AI_STATUS = "ключ не задан"; return "Нет ключа API. Вставь его в поле «AI: ключ API»." end
-        if type(httppost) ~= "function" then AI_STATUS = "нет httppost"; return "Этот экзекьютор не умеет httppost." end
-
-        local body = HttpService:JSONEncode({
-            model = C.ai_model,
-            temperature = 0.2,
-            messages = {
-                { role = "system", content = SYSTEM },
-                { role = "user", content = text },
-            },
-        })
-        local headers = { ["Authorization"] = "Bearer " .. KEY, ["X-Title"] = "SpermaHub" }
-        local ok, resp = pcall(httppost, C.ai_url, body, "application/json", headers)
-        if not ok or type(resp) ~= "string" or resp == "" then
-            AI_STATUS = "нет ответа от API"
-            return "API не ответил (" .. tostring(ok and "пусто" or resp) .. ")"
-        end
-        local okDec, data = pcall(function() return HttpService:JSONDecode(resp) end)
-        if not okDec or type(data) ~= "table" then AI_STATUS = "плохой JSON"; return "API вернул не JSON." end
-        if data.error then
-            AI_STATUS = "ошибка API"
-            return "Ошибка API: " .. tostring(data.error.message or data.error)
-        end
-        local content = data.choices and data.choices[1] and data.choices[1].message and data.choices[1].message.content
-        if type(content) ~= "string" then AI_STATUS = "пустой ответ"; return "API вернул пустой ответ." end
-
-        local raw = stripFence(content)
-        local okParse, obj = pcall(function() return HttpService:JSONDecode(raw) end)
-        if not okParse or type(obj) ~= "table" then
-            AI_STATUS = "ответ без JSON"
-            return raw
-        end
-        local changed = applySet(obj.set)
-        AI_STATUS = #changed > 0 and ("применил: " .. table.concat(changed, ", ")) or "ответил без изменений"
-        local say = tostring(obj.say or "Готово")
-        if #changed > 0 then say = say .. " (" .. table.concat(changed, ", ") .. ")" end
-        return say
-    end
-
-    function AI.cloudAsk(text) return cloudAsk(text) end
-
-    function AI.help()
-        local msg = "Примеры: «включи рапид», «выключи перезарядку», «рапид 25», «перезарядка 30 мс», «перезарядка при 5 патронах», «выключи всё»"
-        setStatus(msg)
-    end
-
-    function AI.ask(text)
-        local s = tostring(text or ""):lower()
-        if s == "" then return "Напиши запрос: например «включи рапид 25»" end
-
-        local on = hasAny(s, ON)
-        local off = hasAny(s, OFF)
-        if off then on = false elseif not on then on = true end
-
-        local num = tonumber(s:match("%-?%d+%.?%d*"))
-
-        if num and s:find("патрон", 1, true) and not s:find("рапид", 1, true) then
-            C.reload_at = clamp(num, 0, 100)
-            push()
-            return "Порог патронов для R: " .. tostring(C.reload_at)
-        end
-
-        if s:find("всё", 1, true) or s:find("все", 1, true) then
-            C.fast_reload, C.rapid_on = on, on
-            push()
-            return on and "Включил все функции" or "Выключил все функции"
-        end
-
-        local t = pickTarget(s)
-        if not t then
-            return "Не понял. Напиши «помощь» или нажми «Что умеет ИИ»"
-        end
-
-        local parts = {}
-        if t.toggle then
-            C[t.toggle] = on
-            table.insert(parts, t.label .. ": " .. (on and "вкл" or "выкл"))
-        end
-        if t.num and num then
-            C[t.num] = clamp(num, t.lo, t.hi)
-            table.insert(parts, t.label .. ": " .. tostring(C[t.num]) .. (t.unit or ""))
-        end
-        if #parts == 0 then
-            return "Для «" .. t.label .. "» нужно слово вкл/выкл или число"
-        end
-        push()
-        return table.concat(parts, "; ")
     end
 end
 
@@ -410,68 +444,18 @@ end
 local function buildMenu(tab)
         local main = tab:Section("ФУНКЦИИ", "Left")
 
-        main:Text(placeId == DAHOOD_PLACE and "Игра: Da Hood" or ("Игра: другая (PlaceId " .. placeId .. ")"))
-        main:Toggle(reg("fast_reload"), "Быстрая перезарядка", false)
-        main:Toggle(reg("rapid_on"), "Рапид фаер", false)
-        main:SliderInt(reg("reload_at"), "Перезарядка при патронах ≤", 0, 100, 0)
-        main:SliderInt(reg("reload_cd"), "Задержка R, мс", 10, 1000, 50)
-        main:SliderInt(reg("rapid_delay"), "Интервал выстрела, мс", 10, 500, 40)
-        main:Toggle(reg("rapid_hold"), "Рапид только при зажатой ЛКМ", true)
-        main:Button("Перезарядить сейчас", pressReload)
+        main:Toggle(reg("esp_on"), "ESP на игроков (как в Minecraft)", false)
+        main:Toggle(reg("mace_on"), "Авто мейс (падение на игрока)", false)
+        main:SliderInt(reg("mace_range"), "Дистанция мейса, студов", 3, 60, 20)
+        main:SliderInt(reg("wc_delay"), "Пауза после заряда ветра, мс", 50, 1500, 250)
 
-        main:Text("ИИ-помощник: напиши словами, что настроить")
-        main:InputText(reg("ai_prompt"), "Запрос", "", function(v) C.ai_prompt = v end)
-        main:Button("Применить запрос", function()
-            local text = C.ai_prompt or ""
-            if AI.hasKey() and type(task.spawn) == "function" then
-                setStatus("ИИ: думаю...")
-                task.spawn(function() setStatus(AI.cloudAsk(text)) end)
-            else
-                setStatus(AI.ask(text))
-            end
-        end)
-        main:Button("Что умеет ИИ", AI.help)
-
-        main:Text("Свой ключ API (OpenRouter или любой OpenAI-совместимый)")
-        main:InputText("ai_key", "AI: ключ API", "", function(v) AI.setKey(v) end)
-        main:InputText(reg("ai_model"), "AI: модель", "openai/gpt-4o-mini", function(v) C.ai_model = v end)
-        main:InputText(reg("ai_url"), "AI: URL API", "https://openrouter.ai/api/v1/chat/completions", function(v) C.ai_url = v end)
+        main:Text("Предметы и бинд: заряд ветра → мейс")
+        main:InputText("wc_name", "Предмет: заряд ветра", "Wind Charge", function(v) C.wc_name = v end)
+        main:InputText("mace_name", "Предмет: мейс", "Mace", function(v) C.mace_name = v end)
+        main:Button("Назначить бинд (сейчас: " .. keyName(C.wc_vk) .. ")", startBind)
+        main:Button("Выгрузить", function() pcall(function() _G.__SPERMAHUB_CLEANUP() end) end)
 
         main:Text("Экзекьютор: " .. tostring(safe(function() return identifyexecutor() end) or "?"))
-
-        main:InputText(reg("lua_code"), "Код", "", function(v) C.lua_code = v end)
-        main:Button("Выполнить", function()
-            if C.lua_code == "" then return end
-            local chunk = loadstring(C.lua_code)
-            if not chunk then setStatus("Ошибка компиляции"); return end
-            local ok, err = pcall(chunk)
-            setStatus(ok and "Код выполнен" or ("Ошибка: " .. tostring(err)))
-        end)
-
-        main:InputText(reg("cfg_name"), "Имя файла", "sperma_config", function(v) C.cfg_name = v end)
-        main:Button("Сохранить", function()
-            local data = {}
-            for k, v in pairs(C) do
-                local tv = type(v)
-                if tv == "boolean" or tv == "number" or tv == "string" then data[k] = v end
-            end
-            local ok, err = pcall(function() writefile(C.cfg_name .. ".json", HttpService:JSONEncode(data)) end)
-            setStatus(ok and "Конфиг сохранён" or ("Ошибка: " .. tostring(err)))
-        end)
-        main:Button("Загрузить", function()
-            local ok, err = pcall(function()
-                local file = C.cfg_name .. ".json"
-                if type(isfile) == "function" and not isfile(file) then error("файл не найден") end
-                local data = HttpService:JSONDecode(readfile(file))
-                for k, v in pairs(data) do
-                    if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then C[k] = v end
-                end
-            end)
-            if ok then push() end
-            setStatus(ok and "Конфиг загружен" or ("Ошибка: " .. tostring(err)))
-        end)
-
-        main:Button("Выгрузить", function() pcall(function() _G.__SPERMAHUB_CLEANUP() end) end)
 end
 
 if type(UI) ~= "table" or type(UI.AddTab) ~= "function" then
@@ -493,9 +477,11 @@ else
         hudSet("Вкладка не создана: " .. GUI_ERR, false)
         pcall(notify, "Вкладка не создана: " .. GUI_ERR, "SpermaHub", 8)
     else
-        hudSet("SpermaHub загружен. Открой меню Matcha (Insert) → вкладка SpermaHub", true)
+        hudSet("SpermaHub загружен. Бинд заряд ветра + мейс: " .. keyName(C.wc_vk), true)
     end
 end
+
+Bind(Players.PlayerRemoving, function(plr) removeFrame(plr) end)
 
 Bind(RunService.RenderStepped, function()
     if HUD then
@@ -505,22 +491,24 @@ Bind(RunService.RenderStepped, function()
         end)
     end
     pull()
+    bindTick()
+    espTick()
 end)
 
 Bind(RunService.Heartbeat, function()
-    fastReloadTick()
-    rapidTick()
+    maceTick()
 end)
 
 _G.__SPERMAHUB_CLEANUP = function()
     for _, c in ipairs(Conns) do pcall(function() c:Disconnect() end) end
     table.clear(Conns)
-    pcall(function() UI.RemoveTab("SpermaHub") end)
+    for plr in pairs(ESP.frames) do removeFrame(plr) end
     pcall(function() if HUD then HUD.Visible = false; HUD:Remove() end end)
+    pcall(function() UI.RemoveTab("SpermaHub") end)
     _G.__SPERMAHUB_LOADED = nil
 end
 
 if type(notify) ~= "function" then
     notify = function(msg) print("[SpermaHub] " .. tostring(msg)) end
 end
-pcall(notify, "Загружен. Вкладка SpermaHub.", "SpermaHub", 5)
+pcall(notify, "Загружен. Вкладка SpermaHub. Бинд заряд ветра + мейс: " .. keyName(C.wc_vk), "SpermaHub", 5)

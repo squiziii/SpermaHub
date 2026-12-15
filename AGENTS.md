@@ -9,14 +9,13 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 ```
 
 ## Что внутри
-- Быстрая перезарядка (Da Hood, PlaceId 2788229376): при нуле патронов частит `R` (`keypress(0x52)`), задержка по слайдеру.
-- Рапид фаер: частит `mouse1click()`, пока зажата ЛКМ (интервал по слайдеру).
-- ИИ-помощник: поле «Запрос» + кнопка «Применить запрос». Разбирает фразы («включи рапид», «рапид 25», «перезарядка 30 мс», «перезарядка при 5 патронах», «выключи всё») и ставит значения в `C`, затем `push()` в UI. Это правила-ключевые слова, без сети; если задан ключ API — запрос уходит в облачную модель (см. ниже). Тест: `/tmp/venv/bin/python tools/aitest.py`.
-- Облачный ИИ: `httppost` (Matcha синхронный `httppost(url, body, contentType, headers)`) в OpenRouter/любой OpenAI-совместимый URL (`C.ai_url`) с моделью `C.ai_model`. Ключ НЕ хранится в репозитории: вводится в поле «AI: ключ API», сохраняется в локальный `sperma_ai.txt` (`writefile`). Модель обязана вернуть JSON `{"say","set"}`, значения проходят проверку типов и диапазонов перед `push()`.
-- JSON-конфиги (`writefile` / `readfile`), запуск Lua-кода, выгрузка.
-- `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). ~190 КБ. Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
+- ESP на игроков «как в Minecraft»: `Drawing`-боксы (чёрный + белый), ник над головой, полоса HP слева. Только другие игроки, живые. Тоггл `esp_on`.
+- Авто мейс (`mace_on`): когда игрок падает (Velocity.Y < -1) и враг в радиусе `mace_range`, берёт предмет-мейс из рюкзака (если не в руке) и жмёт ЛКМ. Кулдаун 150 мс.
+- Бинд (`wc_vk`, по умолчанию G): комбо «заряд ветра → мейс». Берёт предмет заряда ветра (`wc_name`, плюс синонимы: WindCharge, Ветряной заряд и т.п.), жмёт `Activate`/ЛКМ, ждёт `wc_delay` мс, берёт мейс (`mace_name`, плюс синонимы: Mace, Булава, Мейс и т.п.) и 3 секунды авто-кликает при падении рядом с игроком.
+- Кнопка «Назначить бинд» — захватывает следующую нажатую клавишу/кнопку мыши (Esc — отмена). Нажатия ловятся через `iskeypressed(vk)` / `ismouse1pressed()`.
+- `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
 
-Логина, автофармов, инструментов, аимбота, сайлента, триггера, хитбоксов, ESP и визуалов нет. Не возвращать без прямой просьбы.
+Логина, автофармов, инструментов, аимбота, сайлента, триггера, хитбоксов и прочих функций нет. Не возвращать без прямой просьбы.
 
 ## Правила
 - Ветка: только `freebuff/92be46abb5d8f119bdfdcd1f`. `main` не трогать.
@@ -30,7 +29,7 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 - `game:HttpGet` — нет, только `httpget`.
 - `task.spawn(fn, ...)` не передаёт аргументы.
 - Файлы: только `.txt .lua .luau .json .cfg .dat .ini`.
-- Нажатия клавиш: `keypress(vk)` + `keyrelease(vk)`, VK-коды Windows (R = 0x52).
+- Нажатия клавиш: `keypress(vk)` + `keyrelease(vk)`, VK-коды Windows (G = 0x47).
 - Не уверен в свойстве — ставь через `pcall`.
 - Ввод: `iskeypressed(vk)`, `ismouse1pressed()`, `mouse1click()`.
 
