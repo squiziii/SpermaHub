@@ -126,10 +126,11 @@ local COL = {
 local SCAN = {
     at = -1000, count = 0, score = 0, level = 0,
     verdict = "ждёт скан", findings = {}, detectors = {},
-    localScripts = {}, remotes = {}, traps = {}, execFound = {}, lines = {}, text = "",
+    localScripts = {}, scripts = {}, remotes = {}, traps = {}, execFound = {}, lines = {}, text = "",
 }
 
 local SPOOF = { scripts = 0, parts = 0, flags = 0, restore = {}, disabled = {}, detached = {}, humSaved = nil }
+local DUMP = { at = 0, count = 0, okCount = 0, failCount = 0, bytes = 0, file = "", text = "" }
 
 -- глобалы и функции, по которым клиентские античиты Roblox палят экзекьютор
 local EXEC_NAMES = {
@@ -143,24 +144,27 @@ local EXEC_NAMES = {
     "getcustomasset", "gethiddenproperty", "sethiddenproperty",
 }
 
-local function probeExecutor()
-    local found = {}
+local function getExec(name)
     local genv = nil
     if type(getgenv) == "function" then genv = safe(getgenv) end
-    for i = 1, #EXEC_NAMES do
-        local nm = EXEC_NAMES[i]
-        local hit = false
-        if type(genv) == "table" then
-            local v = safe(function() return genv[nm] end)
-            hit = v ~= nil
-        elseif type(loadstring) == "function" then
-            local fn = safe(loadstring, "return " .. nm)
-            if type(fn) == "function" then
-                local ok, v = pcall(fn)
-                hit = ok and v ~= nil
-            end
+    if type(genv) == "table" then
+        local v = safe(function() return genv[name] end)
+        if v ~= nil then return v end
+    end
+    if type(loadstring) == "function" then
+        local fn = safe(loadstring, "return " .. tostring(name))
+        if type(fn) == "function" then
+            local ok, v = pcall(fn)
+            if ok then return v end
         end
-        if hit then table.insert(found, nm) end
+    end
+    return nil
+end
+
+local function probeExecutor()
+    local found = {}
+    for i = 1, #EXEC_NAMES do
+        if getExec(EXEC_NAMES[i]) ~= nil then table.insert(found, EXEC_NAMES[i]) end
     end
     return found
 end
@@ -245,6 +249,10 @@ local function composeLines()
         shown = shown + 1
     end
     if shown == 0 then add("• АЧ-объекты не найдены", COL.green) end
+    if DUMP.at > 0 then
+        add(string.format("Код АЧ: %d из %d, %d байт → %s", DUMP.okCount, DUMP.count, DUMP.bytes,
+            DUMP.file ~= "" and DUMP.file or "файл не записан (смотри буфер)"), COL.white)
+    end
     local dshown = 0
     for i = 1, #SCAN.detectors do
         if dshown >= 4 then break end
@@ -258,7 +266,7 @@ end
 
 local function scanNow()
     SCAN.findings = {}
-    SCAN.localScripts, SCAN.remotes, SCAN.traps = {}, {}, {}
+    SCAN.localScripts, SCAN.scripts, SCAN.remotes, SCAN.traps = {}, {}, {}, {}
     local map = {}
     local seen = {}
     local roots = collectRoots()
@@ -289,6 +297,7 @@ local function scanNow()
                             local sig = matchSig(nm, false)
                             if sig then
                                 addFinding(sig, v, root.label, nm, cls)
+                                table.insert(SCAN.scripts, v)
                                 if cls == "LocalScript" then table.insert(SCAN.localScripts, v) end
                             end
                         elseif cls == "RemoteEvent" or cls == "RemoteFunction" or cls == "UnreliableRemoteEvent" then
@@ -337,6 +346,76 @@ local function scanNow()
     SCAN.at = now()
     SCAN.count = (SCAN.count or 0) + 1
     composeLines()
+end
+
+-- ========== дамп кода античита ==========
+
+local function scriptSource(inst)
+    local ok, src = pcall(function() return inst.Source end)
+    if ok and type(src) == "string" and #src > 0 then return src, "Source" end
+    local tries = { "decompile", "getscriptsource", "dumpstring", "getscriptbytecode" }
+    for i = 1, #tries do
+        local fn = getExec(tries[i])
+        if type(fn) == "function" then
+            local ok2, res = pcall(fn, inst)
+            if ok2 and type(res) == "string" and #res > 0 then return res, tries[i] end
+        end
+    end
+    local gsenv = getExec("getsenv")
+    if type(gsenv) == "function" then
+        local ok3, env = pcall(gsenv, inst)
+        if ok3 and type(env) == "table" then
+            local keys = {}
+            for k, v in pairs(env) do
+                table.insert(keys, tostring(k) .. " (" .. type(v) .. ")")
+            end
+            table.sort(keys)
+            if #keys > 0 then
+                return "-- исходник недоступен, окружение скрипта:\n" .. table.concat(keys, "\n"), "getsenv"
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function dumpAcCode()
+    pcall(scanNow)
+    local scripts = SCAN.scripts or {}
+    local out = {}
+    local placeId = safe(function() return game.PlaceId end)
+    table.insert(out, "SpermaHub AC dump | place " .. tostring(placeId or "?") .. " | scripts: " .. #scripts)
+    local okCount, failCount, totalBytes = 0, 0, 0
+    for i = 1, #scripts do
+        local inst = scripts[i]
+        local nm = safe(function() return inst.Name end) or "?"
+        local full = safe(function() return inst:GetFullName() end) or nm
+        local cls = safe(function() return inst.ClassName end) or "?"
+        local src, via = scriptSource(inst)
+        if src then
+            okCount = okCount + 1
+            totalBytes = totalBytes + #src
+            table.insert(out, "===== [" .. cls .. "] " .. full .. " (" .. tostring(via) .. ", " .. #src .. " bytes) =====")
+            table.insert(out, src)
+        else
+            failCount = failCount + 1
+            table.insert(out, "===== [" .. cls .. "] " .. full .. " - код недоступен =====")
+        end
+    end
+    local text = table.concat(out, "\n")
+    local savedPath = ""
+    if type(writefile) == "function" then
+        local path = "sperma_ac_dump.txt"
+        if pcall(writefile, path, text) then savedPath = path end
+    end
+    DUMP.at = now()
+    DUMP.count = #scripts
+    DUMP.okCount = okCount
+    DUMP.failCount = failCount
+    DUMP.bytes = totalBytes
+    DUMP.file = savedPath
+    DUMP.text = text
+    composeLines()
+    return savedPath, okCount, failCount, #scripts
 end
 
 -- ========== спуфер / бупас ==========
@@ -491,7 +570,7 @@ local function ensureHud()
     if HUD.ready then return true end
     if type(Drawing) ~= "table" or type(Drawing.new) ~= "function" then return false end
     local ok = pcall(function()
-        for i = 1, 14 do
+        for i = 1, 16 do
             local t = Drawing.new("Text")
             t.Outline = true
             pcall(function() t.Size = 14 end)
@@ -508,7 +587,7 @@ local function hudTick()
     if not ensureHud() then return end
     local show = C.ac_hud == true
     local lines = SCAN.lines or {}
-    for i = 1, 14 do
+    for i = 1, 16 do
         local t = HUD.lines[i]
         local entry = show and lines[i] or nil
         pcall(function()
@@ -575,10 +654,26 @@ local function buildMenu(tab)
         local ok = pcall(setclipboard, flat)
         setStatus(ok and "Отчёт скопирован (ASCII, без кракозябр)" or "Не удалось скопировать")
     end)
+    main:Button("Слить код АЧ в файл (sperma_ac_dump.txt)", function()
+        local ok, path, dumped, failed, total = pcall(dumpAcCode)
+        if not ok then setStatus("Дамп упал: " .. tostring(path)); return end
+        setStatus("Код АЧ: " .. tostring(dumped) .. " из " .. tostring(total)
+            .. ", недоступно: " .. tostring(failed)
+            .. (path ~= "" and (", файл: " .. tostring(path)) or ", файл не записан"))
+    end)
+    main:Button("Код АЧ в буфер обмена", function()
+        if type(setclipboard) ~= "function" then setStatus("Нет setclipboard"); return end
+        local ok, path, dumped, failed, total = pcall(dumpAcCode)
+        if not ok then setStatus("Дамп упал: " .. tostring(path)); return end
+        local okC = pcall(setclipboard, DUMP.text or "")
+        setStatus(okC and ("Код АЧ в буфере: " .. tostring(dumped) .. " из " .. tostring(total))
+            or "Не удалось скопировать код")
+    end)
     main:Toggle(reg("ac_hud"), "Панель отчёта на экране", true)
     main:Text("Ищет игровые АЧ Roblox (Sentinel, Krypton, Aegis, AntiCheat и др.), их ремоуты и ловушки.")
     main:Text("Hyperion/Byfron — анти-тампер самого Roblox, скриптом из Lua не проверяется и не отключается.")
     main:Text("Серверные Script, обфускацию и серверные проверки клиент не видит.")
+    main:Text("Код АЧ берётся через Source / decompile / getscriptbytecode / getsenv — что доступно в твоём экзекьюторе.")
 
     local sp = tab:Section("СПУФЕР / БУПАС", "Right")
     sp:Button("Спуфер: ВЫКЛ", function() setMode(0) end)
