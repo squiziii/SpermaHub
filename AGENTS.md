@@ -9,14 +9,15 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 ```
 
 ## Что внутри
-- ESP на игроков «как в Minecraft»: `Drawing`-боксы (чёрный + белый), ник над головой, полоса HP слева. Только другие игроки, живые. Тоггл `esp_on`.
-- Авто мейс (`mace_on`): когда игрок падает (Velocity.Y < -1) и враг в радиусе `mace_range`, берёт предмет-мейс из рюкзака (если не в руке) и жмёт ЛКМ. Кулдаун 150 мс.
-- Бинд (`wc_vk`, по умолчанию G): комбо «заряд ветра → мейс». Берёт предмет заряда ветра (`wc_name`, плюс синонимы: WindCharge, Ветряной заряд и т.п.), жмёт `Activate`/ЛКМ, ждёт `wc_delay` мс, берёт мейс (`mace_name`, плюс синонимы: Mace, Булава, Мейс и т.п.) и 3 секунды авто-кликает при падении рядом с игроком.
-- Кнопка «Назначить бинд» — захватывает следующую нажатую клавишу/кнопку мыши (Esc — отмена). Нажатия ловятся через `iskeypressed(vk)` / `ismouse1pressed()`.
-- Crystal Aura (порт Minecraft-модуля CrystalAuraPro) в секции «CRYSTAL AURA (Minecraft)»: тоггл `crystal_on` и свой бинд `ca_vk` (по умолчанию `*`, 0x2A). Логика в блоке `local CA = {} do ... end`: ищет предмет-кристалл (`ca_item` + синонимы crystal/кристалл), ставит его кликом у цели (кандидаты вокруг цели, оценка урона и «vibe», фильтры `minDmg`/`maxSelfDmg`/`vibeThreshold`/`wallRange`), через `placeDelay` кликает по появившемуся кристаллу в `breakRange` (через `breakDelay`), `multiPlace` — до 2 доп. кликов. Все настройки Java-модуля перенесены: PlaceMode/Rotate/Swing/Priority/Sync (кнопки-переключатели), диапазоны и задержки (слайдеры), MultiPlace, AntiSuicide, FacePlace, PredictMotion, InhibitFear, RenderGlow (бокс + подпись «vibe … | dmg …»), DebugVibes, SilentSwitch, PacketBananaFix. Rotate меняет `Camera.CFrame` (pcall), Swing OFFHAND/BOTH жмёт ПКМ (`keypress(0x02)`).
+- Чекер античита «в плейсах» (секция «ЧЕКЕР АНТИЧИТА», код в `local SCAN`/`scanNow`/`composeLines`): сканирует `workspace`, `ReplicatedStorage`, `ReplicatedFirst`, `PlayerScripts`, `PlayerGui`. Ищет по именам сигнатуры АЧ (AntiCheat, Sentinel, Kronos, Cubic, Vanguard, BattlEye, EAC, Hyperion/Byfron, Watchdog, Honeypot, Canary, Detector, Cheat и т.п.) среди `LocalScript`/`Script`/`ModuleScript`, `RemoteEvent`/`RemoteFunction`/`UnreliableRemoteEvent`, а среди частей/моделей — только сильные сигнатуры. Плюс детекторы аномалий: `WalkSpeed` ≠ 16, `JumpPower` ≠ 50, HP, гравитация ≠ 196.2, скорость > 60. Считает риск (сумма рисков найденных сигнатур) и вердикт: «АЧ не найден» / «слабые признаки» / «средний риск» / «высокий риск». Авто-скан (`ac_auto`, `ac_interval`), кнопки «Сканировать сейчас», «Отчёт в уведомление», «Скопировать отчёт» (`setclipboard`).
+- Панель отчёта: до 14 строк `Drawing.new("Text")` в левом верхнем углу, тоггл `ac_hud`; 1-я строка — вердикт и риск, 2-я — режим спуфера и счётчики, 3-я — среда, далее находки и аномалии.
+- Спуфер / бупас (секция «СПУФЕР / БУПАС», `local SPOOF`, `applySpoof`), три режима `ac_mode`: `0` ВЫКЛ, `1` ПОЛОВИНА, `2` ФУЛЛ.
+  - HALF: нормализует `Humanoid` (`WalkSpeed = 16`, `JumpPower = 50`, `UseJumpPower = true`, исходные значения запоминаются) + ставит `Disabled = true` найденным `LocalScript` АЧ (`spoof_scripts`).
+  - FULL: то же + локально убирает найденные ремоуты и части-ловушки (через `Parent = nil`, `spoof_parts`) + режет скорость корня до `spoof_vel` студ/с.
+  - ВЫКЛ / снятие тоггла: возвращает `Disabled = false`, родителей и исходные значения `Humanoid`.
 - `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
 
-Логина, автофармов, инструментов, аимбота, сайлента, триггера, хитбоксов и прочих функций нет. Не возвращать без прямой просьбы.
+ESP, мейса, заряда ветра, Crystal Aura, логина, автофармов, аимбота и прочих функций нет. Не возвращать без прямой просьбы.
 
 ## Правила
 - Ветка: только `freebuff/92be46abb5d8f119bdfdcd1f`. `main` не трогать.
@@ -30,12 +31,12 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 - `game:HttpGet` — нет, только `httpget`.
 - `task.spawn(fn, ...)` не передаёт аргументы.
 - Файлы: только `.txt .lua .luau .json .cfg .dat .ini`.
-- Нажатия клавиш: `keypress(vk)` + `keyrelease(vk)`, VK-коды Windows (G = 0x47).
 - Не уверен в свойстве — ставь через `pcall`.
-- Ввод: `iskeypressed(vk)`, `ismouse1pressed()`, `mouse1click()`.
+- `identifyexecutor()` и `setclipboard` вызывать через `pcall`/проверку типа.
 
 ## Проверка
 - Синтаксис: `luau-compile --binary leet_gui.lua` (смотреть только exit code, вывод бинарный).
 - Мок-загрузка (меню, виджеты, пара кадров): `/tmp/venv/bin/python tools/bootcheck.py leet_obf.lua` (нужен `pip install lupa` в venv).
   Установка: `curl -fsSL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip && unzip -o -q /tmp/luau.zip -d /tmp/luaubin`
+- Мок-тест чекера/спуфера: `/tmp/venv/bin/python .tmp/ac_test.py leet_gui.lua` (untracked, в репо не входит).
 - Живого Roblox и Matcha в облаке нет: поведение проверяет пользователь.
