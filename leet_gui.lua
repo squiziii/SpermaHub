@@ -63,6 +63,8 @@ local SIGS = {
     { pat = "anti_cheat", name = "AntiCheat", risk = 3, strong = true },
     { pat = "anti-cheat", name = "AntiCheat", risk = 3, strong = true },
     { pat = "sentinel", name = "Sentinel AC", risk = 3, strong = true },
+    { pat = "krypton", name = "Krypton AC", risk = 3, strong = false },
+    { pat = "aegis", name = "Aegis AC", risk = 3, strong = false },
     { pat = "sentry", name = "Sentry AC", risk = 3, strong = true },
     { pat = "kronos", name = "Kronos AC", risk = 3, strong = true },
     { pat = "cubic", name = "Cubic AC", risk = 3, strong = true },
@@ -124,10 +126,44 @@ local COL = {
 local SCAN = {
     at = -1000, count = 0, score = 0, level = 0,
     verdict = "ждёт скан", findings = {}, detectors = {},
-    localScripts = {}, remotes = {}, traps = {}, lines = {}, text = "",
+    localScripts = {}, remotes = {}, traps = {}, execFound = {}, lines = {}, text = "",
 }
 
 local SPOOF = { scripts = 0, parts = 0, flags = 0, restore = {}, disabled = {}, detached = {}, humSaved = nil }
+
+-- глобалы и функции, по которым клиентские античиты Roblox палят экзекьютор
+local EXEC_NAMES = {
+    "identifyexecutor", "getexecutorname", "getgenv", "getrenv", "getsenv",
+    "getrawmetatable", "setreadonly", "isreadonly", "hookfunction", "hookmetamethod",
+    "newcclosure", "checkcaller", "getnamecallmethod", "getconnections", "firesignal",
+    "firetouchinterest", "saveinstance", "decompile", "getscriptbytecode", "setclipboard",
+    "getclipboard", "request", "syn", "securecall", "setfpscap", "gethui",
+    "getnilinstances", "getloadedmodules", "getinstances", "getscripts", "getcallingscript",
+    "getthreadidentity", "setthreadidentity", "is_sirhurt_closure", "KRNL_LOADED",
+    "getcustomasset", "gethiddenproperty", "sethiddenproperty",
+}
+
+local function probeExecutor()
+    local found = {}
+    local genv = nil
+    if type(getgenv) == "function" then genv = safe(getgenv) end
+    for i = 1, #EXEC_NAMES do
+        local nm = EXEC_NAMES[i]
+        local hit = false
+        if type(genv) == "table" then
+            local v = safe(function() return genv[nm] end)
+            hit = v ~= nil
+        elseif type(loadstring) == "function" then
+            local fn = safe(loadstring, "return " .. nm)
+            if type(fn) == "function" then
+                local ok, v = pcall(fn)
+                hit = ok and v ~= nil
+            end
+        end
+        if hit then table.insert(found, nm) end
+    end
+    return found
+end
 
 local function collectDetectors()
     local out = {}
@@ -199,7 +235,8 @@ local function composeLines()
     local ex = safe(function() return identifyexecutor() end)
     if type(ex) ~= "string" or ex == "" then ex = "не виден" end
     local clock = safe(function() return os.date("%H:%M:%S") end) or "--:--:--"
-    add(string.format("Среда: %s | скан #%d в %s", ex, SCAN.count or 0, clock), COL.gray)
+    add(string.format("Hyperion/Byfron: платформа | экзекьютор: %s | следов: %d | скан #%d в %s",
+        ex, #(SCAN.execFound or {}), SCAN.count or 0, clock), COL.gray)
     local shown = 0
     for i = 1, #SCAN.findings do
         if shown >= 7 then break end
@@ -289,7 +326,14 @@ local function scanNow()
     else
         SCAN.verdict, SCAN.level = "АЧ найден (высокий риск)", 3
     end
+    SCAN.execFound = probeExecutor()
     SCAN.detectors = collectDetectors()
+    if #SCAN.execFound > 0 then
+        local names = {}
+        for i = 1, math.min(3, #SCAN.execFound) do table.insert(names, SCAN.execFound[i]) end
+        table.insert(SCAN.detectors, 1, string.format("Экзекьютор виден проверкам: %d функц. (%s)",
+            #SCAN.execFound, table.concat(names, ", ")))
+    end
     SCAN.at = now()
     SCAN.count = (SCAN.count or 0) + 1
     composeLines()
@@ -503,7 +547,9 @@ local function buildMenu(tab)
         setStatus(ok and "Отчёт скопирован" or "Не удалось скопировать")
     end)
     main:Toggle(reg("ac_hud"), "Панель отчёта на экране", true)
-    main:Text("Ищет скрипты, ремоуты и ловушки АЧ в плейсе. Серверные Script и обфускацию не читает.")
+    main:Text("Ищет игровые АЧ Roblox (Sentinel, Krypton, Aegis, AntiCheat и др.), их ремоуты и ловушки.")
+    main:Text("Hyperion/Byfron — анти-тампер самого Roblox, скриптом из Lua не проверяется и не отключается.")
+    main:Text("Серверные Script, обфускацию и серверные проверки клиент не видит.")
 
     local sp = tab:Section("СПУФЕР / БУПАС", "Right")
     sp:Button("Спуфер: ВЫКЛ", function() setMode(0) end)
@@ -515,6 +561,8 @@ local function buildMenu(tab)
     sp:SliderInt(reg("spoof_vel"), "Лимит скорости, студ/с (FULL)", 16, 200, 50)
     sp:Text("HALF: ходьба 16 и прыжок 50 в норму + Disabled найденным LocalScript АЧ.")
     sp:Text("FULL: то же + ремоуты и ловушки убираются локально + лимит скорости.")
+    sp:Text("Следы экзекьютора (getgenv, hookfunction и т.п.) из Lua не скрываются.")
+    sp:Text("Осторожно: SERVER-ватчдог (как у Krypton/Sentinel) может заметить, что клиентские проверки замолчали.")
     sp:Text("Выкл — спуфер возвращает все изменённые значения и объекты.")
 end
 
