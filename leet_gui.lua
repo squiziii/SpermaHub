@@ -524,6 +524,34 @@ local function hudTick()
 end
 
 -- ========== меню ==========
+-- Отчёт для буфера: только ASCII, чтобы в консоли/блокноте не было кракозябр.
+-- Пары [нижняя, ВЕРХНЯЯ, латиница]; строки в Lua байтовые, поэтому меняем целые буквы.
+local TRANSLIT = {
+    { "а", "А", "a" }, { "б", "Б", "b" }, { "в", "В", "v" }, { "г", "Г", "g" },
+    { "д", "Д", "d" }, { "е", "Е", "e" }, { "ё", "Ё", "e" }, { "ж", "Ж", "zh" },
+    { "з", "З", "z" }, { "и", "И", "i" }, { "й", "Й", "y" }, { "к", "К", "k" },
+    { "л", "Л", "l" }, { "м", "М", "m" }, { "н", "Н", "n" }, { "о", "О", "o" },
+    { "п", "П", "p" }, { "р", "Р", "r" }, { "с", "С", "s" }, { "т", "Т", "t" },
+    { "у", "У", "u" }, { "ф", "Ф", "f" }, { "х", "Х", "h" }, { "ц", "Ц", "ts" },
+    { "ч", "Ч", "ch" }, { "ш", "Ш", "sh" }, { "щ", "Щ", "sch" }, { "ъ", "Ъ", "" },
+    { "ы", "Ы", "y" }, { "ь", "Ь", "" }, { "э", "Э", "e" }, { "ю", "Ю", "yu" },
+    { "я", "Я", "ya" },
+}
+local ASCII_MAP = { ["×"] = "x", ["•"] = "-", ["—"] = "-", ["–"] = "-", ["…"] = "...", ["«"] = "'", ["»"] = "'" }
+
+local function toAscii(s)
+    s = tostring(s or "")
+    for i = 1, #TRANSLIT do
+        local t = TRANSLIT[i]
+        local lat = t[3]
+        local cap = #lat > 0 and lat:upper() or ""
+        s = s:gsub(t[1], lat)
+        s = s:gsub(t[2], cap)
+    end
+    for k, v in pairs(ASCII_MAP) do s = s:gsub(k, v) end
+    return s
+end
+
 local GUI_OK, GUI_ERR = false, nil
 
 local function buildMenu(tab)
@@ -541,10 +569,11 @@ local function buildMenu(tab)
             .. " | ремоутов: " .. tostring(#SCAN.remotes)
             .. " | ловушек: " .. tostring(#SCAN.traps))
     end)
-    main:Button("Скопировать отчёт", function()
+    main:Button("Скопировать отчёт (латиницей)", function()
         if type(setclipboard) ~= "function" then setStatus("Нет setclipboard"); return end
-        local ok = pcall(setclipboard, SCAN.text or "")
-        setStatus(ok and "Отчёт скопирован" or "Не удалось скопировать")
+        local flat = toAscii(SCAN.text or "")
+        local ok = pcall(setclipboard, flat)
+        setStatus(ok and "Отчёт скопирован (ASCII, без кракозябр)" or "Не удалось скопировать")
     end)
     main:Toggle(reg("ac_hud"), "Панель отчёта на экране", true)
     main:Text("Ищет игровые АЧ Roblox (Sentinel, Krypton, Aegis, AntiCheat и др.), их ремоуты и ловушки.")
