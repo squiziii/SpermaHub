@@ -17,9 +17,10 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
   - FULL: то же + локально убирает найденные ремоуты и части-ловушки (через `Parent = nil`, `spoof_parts`) + режет скорость корня до `spoof_vel` студ/с.
   - ВЫКЛ / снятие тоггла: возвращает `Disabled = false`, родителей и исходные значения `Humanoid`.
   - Следы экзекьютора из Lua не скрываются (нет `hookfunction`/`hookmetamethod`); в меню есть предупреждение, что серверный ватчдог (Krypton/Sentinel) может заметить отключение клиентских проверок.
+- Ноуклип (тоггл `noclip`, секция «СПУФЕР / БУПАС», `local NOCLIP`, `applyNoclip` в Heartbeat): всем `BasePart` персонажа ставит `CanCollide = false`, исходные значения запоминает; при выключении тоггла или `_G.__SPERMAHUB_CLEANUP` возвращает `CanCollide`. В строке 2 панели добавляется «ноуклип: ВКЛ».
 - `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
 
-ESP, мейса, заряда ветра, Crystal Aura, логина, автофармов, аимбота и прочих функций нет. Не возвращать без прямой просьбы.
+ESP, мейса, заряда ветра, Crystal Aura, логина, автофармов, аимбота и прочих функций нет (ноуклип есть по просьбе). Не возвращать без прямой просьбы.
 
 ## Правила
 - Ветка: только `freebuff/92be46abb5d8f119bdfdcd1f`. `main` не трогать.

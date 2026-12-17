@@ -30,6 +30,7 @@ local DEFAULTS = {
     spoof_scripts = true,
     spoof_parts = true,
     spoof_vel = 50,
+    noclip = false,
 }
 for k, v in pairs(DEFAULTS) do C[k] = v end
 
@@ -234,8 +235,9 @@ local function composeLines()
     local placeId = safe(function() return game.PlaceId end)
     add(string.format("АЧ-ЧЕКЕР | плейс %s | %s (риск %d)",
         tostring(placeId or "?"), tostring(SCAN.verdict), tonumber(SCAN.score) or 0), vcol)
-    add(string.format("Спуфер: %s | скриптов: %d | объектов: %d | флагов: %d",
-        MODE_NAMES[mode + 1] or "?", SPOOF.scripts, SPOOF.parts, SPOOF.flags), COL.white)
+    add(string.format("Спуфер: %s | скриптов: %d | объектов: %d | флагов: %d%s",
+        MODE_NAMES[mode + 1] or "?", SPOOF.scripts, SPOOF.parts, SPOOF.flags,
+        C.noclip and " | ноуклип: ВКЛ" or ""), COL.white)
     local ex = safe(function() return identifyexecutor() end)
     if type(ex) ~= "string" or ex == "" then ex = "не виден" end
     local clock = safe(function() return os.date("%H:%M:%S") end) or "--:--:--"
@@ -563,6 +565,35 @@ local function setMode(m)
     composeLines()
 end
 
+-- ========== ноуклип ==========
+local NOCLIP = { on = false, hud = false, saved = {} }
+
+local function applyNoclip()
+    if C.noclip == true then
+        NOCLIP.on = true
+        local ch = LocalPlayer and LocalPlayer.Character
+        if not ch then return end
+        local ok, d = pcall(function() return ch:GetDescendants() end)
+        if not ok or type(d) ~= "table" then return end
+        for i = 1, #d do
+            local p = d[i]
+            if safe(function() return p:IsA("BasePart") end) then
+                if NOCLIP.saved[p] == nil then
+                    local orig = safe(function() return p.CanCollide end)
+                    NOCLIP.saved[p] = orig == true
+                end
+                pcall(function() if p.CanCollide ~= false then p.CanCollide = false end end)
+            end
+        end
+    elseif NOCLIP.on then
+        NOCLIP.on = false
+        for p, orig in pairs(NOCLIP.saved) do
+            pcall(function() p.CanCollide = orig end)
+        end
+        NOCLIP.saved = {}
+    end
+end
+
 -- ========== панель отчёта на экране ==========
 local HUD = { lines = {}, ready = false }
 
@@ -683,10 +714,12 @@ local function buildMenu(tab)
     sp:Toggle(reg("spoof_scripts"), "Гасить найденные LocalScript АЧ", true)
     sp:Toggle(reg("spoof_parts"), "Обезвреживать ремоуты и ловушки (FULL)", true)
     sp:SliderInt(reg("spoof_vel"), "Лимит скорости, студ/с (FULL)", 16, 200, 50)
+    sp:Toggle(reg("noclip"), "Ноуклип (проходить сквозь стены)", false)
     sp:Text("HALF: ходьба 16 и прыжок 50 в норму + Disabled найденным LocalScript АЧ.")
     sp:Text("FULL: то же + ремоуты и ловушки убираются локально + лимит скорости.")
     sp:Text("Следы экзекьютора (getgenv, hookfunction и т.п.) из Lua не скрываются.")
     sp:Text("Осторожно: SERVER-ватчдог (как у Krypton/Sentinel) может заметить, что клиентские проверки замолчали.")
+    sp:Text("Ноуклип: CanCollide = false у частей своего персонажа; при выключении всё возвращается.")
     sp:Text("Выкл — спуфер возвращает все изменённые значения и объекты.")
 end
 
@@ -721,7 +754,11 @@ Bind(RunService.Heartbeat, function()
         pcall(scanNow)
     end
     applySpoof()
-    if math.floor(tonumber(C.ac_mode) or 0) > 0 then composeLines() end
+    applyNoclip()
+    if math.floor(tonumber(C.ac_mode) or 0) > 0 or NOCLIP.on ~= NOCLIP.hud then
+        NOCLIP.hud = NOCLIP.on
+        composeLines()
+    end
 end)
 
 _G.__SPERMAHUB_CLEANUP = function()
@@ -730,6 +767,8 @@ _G.__SPERMAHUB_CLEANUP = function()
     pcall(restoreDisabled)
     pcall(restoreDetached)
     pcall(restoreHum)
+    C.noclip = false
+    pcall(applyNoclip)
     for i = 1, #HUD.lines do
         pcall(function()
             HUD.lines[i].Visible = false
