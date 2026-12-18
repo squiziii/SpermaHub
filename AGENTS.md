@@ -14,7 +14,7 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 - Панель отчёта: до 16 строк `Drawing.new("Text")` в левом верхнем углу, тоггл `ac_hud`; 1-я строка — вердикт и риск, 2-я — состояние ноуклипа и счётчики, 3-я — платформа Hyperion/Byfron, имя экзекьютора и число его следов, 4-я — итог дампа кода (если запускался), далее находки и аномалии (первой строкой — «Экзекьютор виден проверкам»).
 - Спуфер / бупас удалён по просьбе (кнопки HALF/FULL/ВЫКЛ, `SPOOF`, `applySpoof`, `ac_mode` и т.п. убраны). Не возвращать без прямой просьбы.
 - Ноуклип (тоггл `noclip`, секция «НОУКЛИП», `local NOCLIP`, `applyNoclip` в Heartbeat): всем `BasePart` персонажа ставит `CanCollide = false`, исходные значения запоминает; при выключении тоггла или `_G.__SPERMAHUB_CLEANUP` возвращает `CanCollide`. В строке 2 панели — состояние ноуклипа и счётчики.
-- `snipe_hub.lua` — исправленный Snipe For Animals Hub (прислан пользователем): аим в Legit-режиме крутит `Camera.CFrame` через `CFrame.lookAt` + lerp, мышь/курсор не двигаются (`mousemoverel` в аиме и анти-АФК убран), свой `WorldToScreen` через `Camera:WorldToViewportPoint`.
+- `snipe_hub.lua` — исправленный Snipe For Animals Hub (прислан пользователем): аим в Legit-режиме крутит `Camera.CFrame` через `CFrame.lookAt` + lerp, мышь/курсор не двигаются (`mousemoverel` в аиме и анти-АФК убран), свой `WorldToScreen` через `Camera:WorldToViewportPoint`. Пока аим активен, камера переводится в `CameraType.Scriptable` (`setCameraAim`), чтобы штатная камера Roblox не перебивала `Camera.CFrame`; после выключения аима/выгрузки возвращается прежний `CameraType`.
 - `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
 
 ESP, мейса, заряда ветра, Crystal Aura, логина, автофармов, аимбота и прочих функций нет в `leet_gui.lua` (ноуклип есть по просьбе). Snipe-хаб живёт отдельно в `snipe_hub.lua`.
@@ -40,4 +40,5 @@ ESP, мейса, заряда ветра, Crystal Aura, логина, автоф
   Установка: `curl -fsSL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip && unzip -o -q /tmp/luau.zip -d /tmp/luaubin`
 - Мок-тест чекера/ноуклипа: `/tmp/venv/bin/python .tmp/ac_test.py leet_gui.lua` (untracked, в репо не входит).
 - Синтаксис `snipe_hub.lua`: `luau-compile --binary snipe_hub.lua`.
+- Мок-тест `snipe_hub.lua`: `/tmp/venv/bin/python .tmp/snipe_test.py snipe_hub.lua` (untracked): камера Scriptable во время аима, CFrame поворачивается к цели, `mousemoverel` не вызывается, после выключения — снова Custom.
 - Живого Roblox и Matcha в облаке нет: поведение проверяет пользователь.

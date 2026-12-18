@@ -274,6 +274,8 @@ local State = {
     lastPetCycleAt  = 0,
     charSeenAt      = tick(),
     jobId           = nil,
+    camForced       = false,
+    savedCamType    = nil,
     cfgReady        = false,
     lastCfgSnap     = nil,
     uiStatText = {
@@ -329,11 +331,32 @@ end
 -- Own WorldToScreen (no executor helper needed): camera > point gives screen X/Y.
 local function WorldToScreen(pos)
     if not (Camera and pos) then return Vector2.new(0, 0), false end
-    local ok, sp, vis = pcall(function() return Camera:WorldToViewportPoint(pos) end)
+    local ok, sp, a, b = pcall(function() return Camera:WorldToViewportPoint(pos) end)
     if ok and sp then
-        return Vector2.new(sp.X, sp.Y), (vis == true and sp.Z > 0)
+        local vis = (type(a) == "boolean") and a or ((type(b) == "boolean") and b) or false
+        return Vector2.new(sp.X, sp.Y), (vis and sp.Z > 0)
     end
     return Vector2.new(0, 0), false
+end
+
+-- While aiming we switch the camera to Scriptable, otherwise Roblox's own camera
+-- module overwrites Camera.CFrame every frame from mouse input.
+local function setCameraAim(active)
+    if not Camera then return end
+    if active then
+        if not State.camForced then
+            local okT, ct = pcall(function() return Camera.CameraType end)
+            State.savedCamType = okT and ct or nil
+            if pcall(function() Camera.CameraType = Enum.CameraType.Scriptable end) then
+                State.camForced = true
+            end
+        end
+    elseif State.camForced then
+        local back = State.savedCamType or Enum.CameraType.Custom
+        pcall(function() Camera.CameraType = back end)
+        State.camForced = false
+        State.savedCamType = nil
+    end
 end
 
 local function teleportTo(pos)
@@ -1330,6 +1353,7 @@ local renderConn = RunService.RenderStepped:Connect(function(dt)
 
     -- Legit aim + click: the CAMERA turns onto the target (Camera.CFrame),
     -- the OS mouse/cursor is never moved (no mousemoverel).
+    local camAimActive = false
     if autoOn and shotMode == 0 and not State.busy then
         local t = State.activeTarget
         if t and t.part and t.part.Parent and isrbxactive() and Camera then
@@ -1354,6 +1378,11 @@ local renderConn = RunService.RenderStepped:Connect(function(dt)
                         aimDot.Visible  = true
                     else
                         aimDot.Visible = false
+                    end
+
+                    if dist2D <= fovRadius then
+                        camAimActive = true
+                        setCameraAim(true)
                     end
 
                     if dist2D <= hitPx then
@@ -1409,6 +1438,7 @@ local renderConn = RunService.RenderStepped:Connect(function(dt)
     else
         aimDot.Visible = false
     end
+    if not camAimActive then setCameraAim(false) end
 
     -- Auto Shot HUD
     if autoOn and getVal("autoshot_hud") then
@@ -1555,6 +1585,7 @@ local function destroyHub(isReload)
     pcall(function() if State.kbAfk  then State.kbAfk:RemoveFromHotkey()  end end)
     pcall(function() if State.kbShot then State.kbShot:RemoveFromHotkey() end end)
 
+    pcall(setCameraAim, false)
     pcall(function() renderConn:Disconnect() end)
     for _, d in ipairs({ hudText, fovCircle, crosshairH, crosshairV, targetLine, aimDot }) do
         pcall(function() d:Remove() end)
