@@ -25,16 +25,9 @@ local DEFAULTS = {
     ac_auto = true,
     ac_interval = 5,
     ac_hud = true,
-    ac_mode = 0,
-    spoof_phys = true,
-    spoof_scripts = true,
-    spoof_parts = true,
-    spoof_vel = 50,
     noclip = false,
 }
 for k, v in pairs(DEFAULTS) do C[k] = v end
-
-local MODE_NAMES = { "ВЫКЛ", "ПОЛОВИНА", "ФУЛЛ" }
 
 local STATUS = "Готово"
 local function setStatus(text)
@@ -130,7 +123,6 @@ local SCAN = {
     localScripts = {}, scripts = {}, remotes = {}, traps = {}, execFound = {}, lines = {}, text = "",
 }
 
-local SPOOF = { scripts = 0, parts = 0, flags = 0, restore = {}, disabled = {}, detached = {}, humSaved = nil }
 local DUMP = { at = 0, count = 0, okCount = 0, failCount = 0, bytes = 0, file = "", text = "" }
 
 -- глобалы и функции, по которым клиентские античиты Roblox палят экзекьютор
@@ -228,16 +220,13 @@ local function composeLines()
         lines[#lines + 1] = { s, color }
         text[#text + 1] = s
     end
-    local mode = math.floor(tonumber(C.ac_mode) or 0)
-    if mode < 0 or mode > 2 then mode = 0 end
     local lvl = SCAN.level or 0
     local vcol = lvl == 0 and COL.green or (lvl == 1 and COL.yellow or COL.red)
     local placeId = safe(function() return game.PlaceId end)
     add(string.format("АЧ-ЧЕКЕР | плейс %s | %s (риск %d)",
         tostring(placeId or "?"), tostring(SCAN.verdict), tonumber(SCAN.score) or 0), vcol)
-    add(string.format("Спуфер: %s | скриптов: %d | объектов: %d | флагов: %d%s",
-        MODE_NAMES[mode + 1] or "?", SPOOF.scripts, SPOOF.parts, SPOOF.flags,
-        C.noclip and " | ноуклип: ВКЛ" or ""), COL.white)
+    add(string.format("Ноуклип: %s | скриптов: %d | ремоутов: %d | ловушек: %d",
+        C.noclip and "ВКЛ" or "выкл", #(SCAN.localScripts or {}), #(SCAN.remotes or {}), #(SCAN.traps or {})), COL.white)
     local ex = safe(function() return identifyexecutor() end)
     if type(ex) ~= "string" or ex == "" then ex = "не виден" end
     local clock = safe(function() return os.date("%H:%M:%S") end) or "--:--:--"
@@ -420,151 +409,6 @@ local function dumpAcCode()
     return savedPath, okCount, failCount, #scripts
 end
 
--- ========== спуфер / бупас ==========
-local function restoreDisabled()
-    for i = #SPOOF.restore, 1, -1 do
-        local r = SPOOF.restore[i]
-        if r.kind == "disabled" then
-            pcall(function() r.inst.Disabled = false end)
-            SPOOF.disabled[r.inst] = nil
-            table.remove(SPOOF.restore, i)
-        end
-    end
-    SPOOF.scripts = 0
-end
-
-local function restoreDetached()
-    for i = #SPOOF.restore, 1, -1 do
-        local r = SPOOF.restore[i]
-        if r.kind == "parent" then
-            pcall(function() if r.inst.Parent == nil then r.inst.Parent = r.old end end)
-            SPOOF.detached[r.inst] = nil
-            table.remove(SPOOF.restore, i)
-        end
-    end
-    SPOOF.parts = 0
-end
-
-local function restoreHum()
-    local s = SPOOF.humSaved
-    if s and s.hum then
-        pcall(function()
-            local h = s.hum
-            if type(s.orig.WalkSpeed) == "number" then h.WalkSpeed = s.orig.WalkSpeed end
-            if type(s.orig.JumpPower) == "number" then h.JumpPower = s.orig.JumpPower end
-            if type(s.orig.UseJumpPower) == "boolean" then h.UseJumpPower = s.orig.UseJumpPower end
-        end)
-    end
-    SPOOF.humSaved = nil
-end
-
-local function applyScriptDisable()
-    for i = 1, #SCAN.localScripts do
-        local s = SCAN.localScripts[i]
-        if not SPOOF.disabled[s] then
-            local par = safe(function() return s.Parent end)
-            if par ~= nil then
-                local old = safe(function() return s.Disabled end)
-                if old == false then
-                    local ok = pcall(function() s.Disabled = true end)
-                    if ok then
-                        SPOOF.disabled[s] = true
-                        table.insert(SPOOF.restore, { inst = s, kind = "disabled" })
-                    end
-                end
-            end
-        end
-    end
-    local count = 0
-    for _ in pairs(SPOOF.disabled) do count = count + 1 end
-    SPOOF.scripts = count
-end
-
-local function applyDetach()
-    local function detach(inst)
-        if SPOOF.detached[inst] then return end
-        local par = safe(function() return inst.Parent end)
-        if par then
-            local ok = pcall(function() inst.Parent = nil end)
-            if ok and safe(function() return inst.Parent end) == nil then
-                SPOOF.detached[inst] = par
-                table.insert(SPOOF.restore, { inst = inst, kind = "parent", old = par })
-            end
-        end
-    end
-    for i = 1, #SCAN.remotes do detach(SCAN.remotes[i]) end
-    for i = 1, #SCAN.traps do detach(SCAN.traps[i]) end
-    local count = 0
-    for _ in pairs(SPOOF.detached) do count = count + 1 end
-    SPOOF.parts = count
-end
-
-local function applyPhys(mode)
-    local ch = LocalPlayer and LocalPlayer.Character
-    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    if not SPOOF.humSaved or SPOOF.humSaved.hum ~= hum then
-        SPOOF.humSaved = { hum = hum, orig = {
-            WalkSpeed = safe(function() return hum.WalkSpeed end),
-            JumpPower = safe(function() return hum.JumpPower end),
-            UseJumpPower = safe(function() return hum.UseJumpPower end),
-        } }
-    end
-    local changed = 0
-    pcall(function()
-        if type(hum.WalkSpeed) == "number" and math.abs(hum.WalkSpeed - 16) > 0.01 then
-            hum.WalkSpeed = 16
-            changed = changed + 1
-        end
-        if type(hum.JumpPower) == "number" and math.abs(hum.JumpPower - 50) > 0.01 then
-            hum.JumpPower = 50
-            changed = changed + 1
-        end
-        if hum.UseJumpPower == false then hum.UseJumpPower = true end
-    end)
-    if mode >= 2 then
-        local root = ch and ch:FindFirstChild("HumanoidRootPart")
-        if root then
-            local v = safe(function() return root.AssemblyLinearVelocity end)
-            if v == nil then v = safe(function() return root.Velocity end) end
-            local limit = math.max(1, tonumber(C.spoof_vel) or 50)
-            if v ~= nil then
-                local okM, m = pcall(function() return v.Magnitude end)
-                if okM and type(m) == "number" and m > limit then
-                    local scaled = v * (limit / m)
-                    pcall(function() root.AssemblyLinearVelocity = scaled end)
-                    pcall(function() root.Velocity = scaled end)
-                    changed = changed + 1
-                end
-            end
-        end
-    end
-    SPOOF.flags = changed
-end
-
-local function applySpoof()
-    local mode = math.floor(tonumber(C.ac_mode) or 0)
-    if mode < 0 or mode > 2 then mode = 0 end
-    SPOOF.flags = 0
-    if mode <= 0 then
-        if #SPOOF.restore > 0 then restoreDisabled(); restoreDetached() end
-        if SPOOF.humSaved then restoreHum() end
-        return
-    end
-    if C.spoof_scripts then applyScriptDisable() else restoreDisabled() end
-    if mode >= 2 and C.spoof_parts then applyDetach() else restoreDetached() end
-    if C.spoof_phys then applyPhys(mode) else restoreHum() end
-end
-
-local function setMode(m)
-    m = math.floor(tonumber(m) or 0)
-    if m < 0 or m > 2 then m = 0 end
-    C.ac_mode = m
-    applySpoof()
-    setStatus("Спуфер: " .. MODE_NAMES[m + 1])
-    composeLines()
-end
-
 -- ========== ноуклип ==========
 local NOCLIP = { on = false, hud = false, saved = {} }
 
@@ -706,21 +550,9 @@ local function buildMenu(tab)
     main:Text("Серверные Script, обфускацию и серверные проверки клиент не видит.")
     main:Text("Код АЧ берётся через Source / decompile / getscriptbytecode / getsenv — что доступно в твоём экзекьюторе.")
 
-    local sp = tab:Section("СПУФЕР / БУПАС", "Right")
-    sp:Button("Спуфер: ВЫКЛ", function() setMode(0) end)
-    sp:Button("Попробовать выключить наполовину (HALF)", function() setMode(1) end)
-    sp:Button("Попробовать фулл бупас (FULL)", function() setMode(2) end)
-    sp:Toggle(reg("spoof_phys"), "Спуфить физику персонажа в норму", true)
-    sp:Toggle(reg("spoof_scripts"), "Гасить найденные LocalScript АЧ", true)
-    sp:Toggle(reg("spoof_parts"), "Обезвреживать ремоуты и ловушки (FULL)", true)
-    sp:SliderInt(reg("spoof_vel"), "Лимит скорости, студ/с (FULL)", 16, 200, 50)
-    sp:Toggle(reg("noclip"), "Ноуклип (проходить сквозь стены)", false)
-    sp:Text("HALF: ходьба 16 и прыжок 50 в норму + Disabled найденным LocalScript АЧ.")
-    sp:Text("FULL: то же + ремоуты и ловушки убираются локально + лимит скорости.")
-    sp:Text("Следы экзекьютора (getgenv, hookfunction и т.п.) из Lua не скрываются.")
-    sp:Text("Осторожно: SERVER-ватчдог (как у Krypton/Sentinel) может заметить, что клиентские проверки замолчали.")
-    sp:Text("Ноуклип: CanCollide = false у частей своего персонажа; при выключении всё возвращается.")
-    sp:Text("Выкл — спуфер возвращает все изменённые значения и объекты.")
+    local nc = tab:Section("НОУКЛИП", "Right")
+    nc:Toggle(reg("noclip"), "Ноуклип (проходить сквозь стены)", false)
+    nc:Text("CanCollide = false у частей своего персонажа; при выключении всё возвращается.")
 end
 
 if type(UI) ~= "table" or type(UI.AddTab) ~= "function" then
@@ -753,9 +585,8 @@ Bind(RunService.Heartbeat, function()
     if C.ac_auto and (now() - (SCAN.at or -1000)) >= math.max(1, tonumber(C.ac_interval) or 5) then
         pcall(scanNow)
     end
-    applySpoof()
     applyNoclip()
-    if math.floor(tonumber(C.ac_mode) or 0) > 0 or NOCLIP.on ~= NOCLIP.hud then
+    if NOCLIP.on ~= NOCLIP.hud then
         NOCLIP.hud = NOCLIP.on
         composeLines()
     end
@@ -764,9 +595,6 @@ end)
 _G.__SPERMAHUB_CLEANUP = function()
     for _, c in ipairs(Conns) do pcall(function() c:Disconnect() end) end
     for i = #Conns, 1, -1 do Conns[i] = nil end
-    pcall(restoreDisabled)
-    pcall(restoreDetached)
-    pcall(restoreHum)
     C.noclip = false
     pcall(applyNoclip)
     for i = 1, #HUD.lines do
@@ -787,5 +615,5 @@ end
 if GUI_ERR then
     pcall(notify, "SpermaHub: " .. GUI_ERR, "SpermaHub", 6)
 else
-    pcall(notify, "Загружен. Вкладка SpermaHub: чекер АЧ и спуфер (ВЫКЛ / ПОЛОВИНА / ФУЛЛ).", "SpermaHub", 5)
+    pcall(notify, "Загружен. Вкладка SpermaHub: чекер АЧ и ноуклип.", "SpermaHub", 5)
 end
