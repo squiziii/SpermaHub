@@ -774,6 +774,7 @@ local function findExternalAfkButton()
             if pos and sz and sz.X >= 30 and sz.Y >= 30 and sz.X <= 260 and pos.X > 0 and pos.Y > 0 then
                 local txt = d.ClassName == "TextButton" and tostring(d.Text or "") or ""
                 if string.upper(txt) ~= "LEAVE" then
+                    State.afkBtn = d
                     return Vector2.new(pos.X + sz.X*0.5, pos.Y + sz.Y*0.5)
                 end
             end
@@ -980,14 +981,21 @@ local function tickAfkTap()
         end
         return
     end
+    State.afkBtn = nil
     local btnPos = findExternalAfkButton()
     if getVal("afk_tap_only_afk") and not btnPos then State.status = "Waiting AFK UI" return end
     if not isrbxactive() then State.status = "Focus Roblox" return end
-    if btnPos then mousemoveabs(btnPos.X, btnPos.Y) end
-    mouse1click()
+    -- Cursor is never moved: fire the button's Activated signal when the executor supports it,
+    -- otherwise just click at the current cursor position.
+    local fired = false
+    if State.afkBtn and type(firesignal) == "function" then
+        local okS, sig = pcall(function() return State.afkBtn.Activated end)
+        if okS and sig then fired = pcall(firesignal, sig) end
+    end
+    if not fired then mouse1click() end
     State.lastAfkBoostAt = tick()
     State.clickCount     = State.clickCount + 1
-    State.status         = "AFK Tap Click"
+    State.status         = fired and "AFK Tap Signal" or "AFK Tap Click (cursor untouched)"
 end
 
 local function tickAntiFade()
