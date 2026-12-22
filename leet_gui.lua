@@ -189,18 +189,26 @@ end
 -- ========== инструменты (блоки и ломка) ==========
 local BLOCK_KEYS = {
     "block", "блок", "Блок", "brick", "кирпич", "Кирпич", "place", "Постав", "постав",
-    "build", "строй", "plate", "плит", "stud", "scaffold", "tower", "brick",
+    "build", "строй", "plate", "плит", "stud", "scaffold", "tower", "tile", "тайл",
+    "cube", "куб", "Куб", "construct", "конструкт", "размест", "Размест",
 }
 local BREAK_KEYS = {
     "pickaxe", "pick", "кирк", "Кирк", "drill", "дрель", "breaker", "break", "лома", "Лома",
-    "ломк", "mine", "коп", "Коп", "hammer", "молот", "Молот", "axe", "топор", "Топор",
-    "shovel", "лопат", "Лопат", "destroy", "разруш", "punch", "удар",
+    "ломк", "mine", "mining", "коп", "Коп", "hammer", "молот", "Молот", "axe", "топор", "Топор",
+    "shovel", "лопат", "Лопат", "destroy", "разруш", "dig", "excav", "бур", "Бур",
+    "jackhammer", "отбойник", "долб", "дроб", "chop", "руб",
 }
 local WEAPON_KEYS = {
     "sword", "меч", "Меч", "knife", "нож", "Нож", "gun", "пистолет", "автомат", "rifle",
     "shotgun", "оружие", "Оружие", "blade", "blaster", "wand", "spear", "копь", "Копь",
-    "scythe", "коса", "Коса", "fists", "кулак",
+    "scythe", "коса", "Коса", "fists", "кулак", "revolver", "smg", "sniper", "crossbow",
+    "арбалет", "лук", "bow", "grenade", "гранат", "bomb", "бомб", "explosion", "взрыв",
+    "staff", "жезл", "club", "дубин", "бита", "mace", "булав", "damage", "урон", "attack",
+    "атак", "swing", "slash", "strike", "shoot", "fire", "выстрел", "projectile", "bullet",
+    "пуля", "muzzle", "дуло", "barrel", "ствол", "ammo", "патрон", "клинок", "катан",
+    "сабл", "рапир", "пушк", "пулемет", "пулемёт", "дробовик", "винтовк",
 }
+local TOOL_KEYWORDS = { block = BLOCK_KEYS, ["break"] = BREAK_KEYS, weapon = WEAPON_KEYS }
 
 local function collectTools()
     local out = {}
@@ -257,20 +265,149 @@ local function nameHasAny(nm, patterns)
     return false
 end
 
-local function findTool(custom, keys)
+local TYPE_ATTRS = {
+    "tooltype", "type", "category", "class", "kind", "action", "role", "itemtype", "toolclass",
+}
+local CLASS_CACHE = {}
+
+local function isWordChar(ch)
+    return ch ~= "" and ch:match("[%w]") ~= nil
+end
+
+-- короткие латинские слова (gun, bat, dig, smg...) ищем только целиком,
+-- чтобы не ловить их внутри других слов (combat, white)
+local function textHasKeyword(low, kw)
+    if kw == "" then return false end
+    if #kw <= 3 then
+        local start = 1
+        while true do
+            local a, b = low:find(kw, start, true)
+            if not a then return false end
+            local before = a > 1 and low:sub(a - 1, a - 1) or ""
+            local after = b < #low and low:sub(b + 1, b + 1) or ""
+            if not isWordChar(before) and not isWordChar(after) then return true end
+            start = a + 1
+        end
+    end
+    return low:find(kw, 1, true) ~= nil
+end
+
+-- Тип инструмента: имя, ToolTip, атрибуты, CollectionService-теги,
+-- дети/скрипты (PlaceEvent, MineEvent, Blade, Muzzle, Damage...) и StringValue.
+-- Возвращает "block" / "break" / "weapon" / nil (если признаки спорят или их нет).
+local function classifyTool(tool)
+    if not tool then return nil end
+    local nmNow = safe(function() return tool.Name end)
+    local cache = CLASS_CACHE[tool]
+    if cache and cache.nm == nmNow and now() - cache.at < 1.5 then return cache.cls end
+
+    local score = { block = 0, ["break"] = 0, weapon = 0 }
+    local function addText(text, weight)
+        if type(text) ~= "string" or text == "" then return end
+        local low = fold(text)
+        for cls, keys in pairs(TOOL_KEYWORDS) do
+            for i = 1, #keys do
+                if textHasKeyword(low, fold(keys[i])) then
+                    score[cls] = score[cls] + (weight or 1)
+                end
+            end
+        end
+    end
+    local function addExplicit(text)
+        if type(text) ~= "string" or text == "" then return end
+        local low = fold(text)
+        for cls, keys in pairs(TOOL_KEYWORDS) do
+            for i = 1, #keys do
+                if textHasKeyword(low, fold(keys[i])) then
+                    score[cls] = score[cls] + 8
+                end
+            end
+        end
+    end
+
+    addText(nmNow, 3)
+    addText(safe(function() return tool.ToolTip end), 2)
+
+    local attrs = safe(function() return tool:GetAttributes() end)
+    if type(attrs) == "table" then
+        for k, v in pairs(attrs) do
+            local ks = tostring(k)
+            local kf = fold(ks)
+            local explicit = false
+            for i = 1, #TYPE_ATTRS do
+                if kf == TYPE_ATTRS[i] then explicit = true; break end
+            end
+            addText(ks, 2)
+            if type(v) == "string" then
+                if explicit then addExplicit(v) else addText(v, 2) end
+            end
+        end
+    end
+
+    local tags = safe(function() return tool:GetTags() end)
+    if type(tags) ~= "table" then
+        tags = safe(function() return game:GetService("CollectionService"):GetTags(tool) end)
+    end
+    if type(tags) == "table" then
+        for i = 1, #tags do addText(tostring(tags[i]), 3) end
+    end
+
+    local okD, desc = pcall(function() return tool:GetDescendants() end)
+    if okD and type(desc) == "table" then
+        for i = 1, #desc do
+            local d = desc[i]
+            local nm = safe(function() return d.Name end)
+            if type(nm) == "string" and nm ~= "Handle" then addText(nm, 1) end
+            local dcls = safe(function() return d.ClassName end)
+            if dcls == "Script" or dcls == "LocalScript" or dcls == "ModuleScript" then
+                local src = safe(function() return d.Source end)
+                if type(src) == "string" and #src > 0 then
+                    if #src > 4096 then src = string.sub(src, 1, 4096) end
+                    addText(src, 1)
+                end
+            elseif dcls == "StringValue" then
+                addText(safe(function() return d.Value end), 1)
+            end
+        end
+    end
+
+    local best, bestScore, second = nil, 0, 0
+    for cls, v in pairs(score) do
+        if v > bestScore then
+            second = bestScore
+            best, bestScore = cls, v
+        elseif v > second then
+            second = v
+        end
+    end
+    local cls = nil
+    if best and bestScore >= 1 and bestScore > second then cls = best end
+    CLASS_CACHE[tool] = { at = now(), nm = nmNow, cls = cls }
+    return cls
+end
+
+-- kind: "block" | "break" | "weapon".
+-- Сначала имя, потом тип/действие (атрибуты, теги, ToolTip, дети, скрипты).
+local function findTool(custom, kind)
     local list = collectTools()
     local c = fold(trim(custom))
     if c ~= "" then
-        -- имя задано вручную: ищем только его, без авто-подбора по словам
+        -- имя задано вручную: ищем только его, без авто-подбора
         for i = 1, #list do
             local nm = tostring(safe(function() return list[i].tool.Name end) or "")
             if fold(nm):find(c, 1, true) then return list[i].tool, list[i].held end
         end
         return nil, false
     end
+    local keys = TOOL_KEYWORDS[kind]
+    if not keys then return nil, false end
     for i = 1, #list do
         local nm = safe(function() return list[i].tool.Name end)
         if nameHasAny(nm, keys) then return list[i].tool, list[i].held end
+    end
+    for i = 1, #list do
+        local t = list[i].tool
+        if classifyTool(t) == kind then return t, list[i].held end
     end
     return nil, false
 end
@@ -299,10 +436,9 @@ end
 local function equipWeaponForAttack()
     local cur = heldTool()
     if not cur then return end
-    local nm = safe(function() return cur.Name end)
-    if not (nameHasAny(nm, BLOCK_KEYS) or nameHasAny(nm, BREAK_KEYS)) then return end
-    if nameHasAny(nm, WEAPON_KEYS) then return end
-    local w = findTool("", WEAPON_KEYS)
+    local cls = classifyTool(cur)
+    if cls ~= "block" and cls ~= "break" then return end
+    local w = findTool("", "weapon")
     if w and w ~= cur then equipTool(w) end
 end
 
@@ -573,7 +709,7 @@ local function brainTick(dt)
     if C.break_on == true then
         local hit, hitPos = castWall(Vector3.new(rp.X, rp.Y + 2, rp.Z), tpos, target.Character)
         if hit and hitPos then
-            local tool = findTool(C.break_name, BREAK_KEYS)
+            local tool = findTool(C.break_name, "break")
             ST.breakPoint = hitPos
             ST.placePoint = nil
             ST.moveDir = nil
@@ -603,7 +739,7 @@ local function brainTick(dt)
 
     -- 2) цель высоко: ставим блоки под себя, пока не доберёмся
     if C.pillar_on == true and dy > 4 then
-        local tool = findTool(C.block_name, BLOCK_KEYS)
+        local tool = findTool(C.block_name, "block")
         if tool then
             if ST.mode ~= "tower" then resetPath() end
             ST.placePoint = groundBelow(root)
@@ -891,8 +1027,8 @@ local function hudLines()
     end
     out[#out + 1] = { string.format("Мозг: ESP %s | Триггер %s | Аим %s | WASD %s",
         flag(C.esp_on), flag(C.trigger_on), flag(C.aim_on), flag(C.wasd_on)), COL.white }
-    local bt = findTool(C.block_name, BLOCK_KEYS)
-    local kt = findTool(C.break_name, BREAK_KEYS)
+    local bt = findTool(C.block_name, "block")
+    local kt = findTool(C.break_name, "break")
     local bnm = bt and tostring(safe(function() return bt.Name end) or "?") or "нет"
     local knm = kt and tostring(safe(function() return kt.Name end) or "?") or "нет"
     out[#out + 1] = { string.format("Стройка: Блоки %s (%s) | Стена %s (%s)",
@@ -960,7 +1096,7 @@ local function buildMenu(tab)
     main:Text("Включи «Баритон»: бот ищет ближайшего игрока, идёт к нему (WASD), наводит камеру (аим), бьёт (триггер).")
     main:Text("Цель выше на 4+ студа — ставит блоки под себя и прыгает. Стена на линии огня — ломает её инструментом.")
     main:Text("Аим крутит камеру через CameraType.Scriptable. Блоки/ломка работают инструментами из Backpack.")
-    main:Text("Предметы ищутся по словам: Block/Блок/Brick/Place... и Pickaxe/Кирка/Drill/Hammer/Топор...")
+    main:Text("Предметы ищутся по имени, а если имя нестандартное — по типу/действию: атрибуты (ToolType/BlockType/Damage...), теги, ToolTip, события и детали внутри (PlaceEvent, MineEvent, Blade, Muzzle...).")
 
     local cfg = tab:Section("НАСТРОЙКИ БАРИТОНА", "Right")
     cfg:SliderInt(reg("hunt_range"), "Дистанция охоты, студов", 10, 1000, 300)
