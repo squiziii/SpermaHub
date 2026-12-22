@@ -8,21 +8,42 @@
 loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuff/92be46abb5d8f119bdfdcd1f/loader.lua?v=1"))()
 ```
 
-## Что внутри
-- Чекер античитов Roblox (секция «ЧЕКЕР АНТИЧИТА», код в `local SCAN`/`scanNow`/`composeLines`/`probeExecutor`): сканирует `workspace`, `ReplicatedStorage`, `ReplicatedFirst`, `PlayerScripts`, `PlayerGui`. Ищет игровые АЧ Roblox по именам (AntiCheat, Sentinel, Krypton, Aegis, Kronos, Cubic, Vanguard, BattlEye, EAC, Hyperion/Byfron, Watchdog, Honeypot, Canary, Detector, Cheat и т.п.) среди `LocalScript`/`Script`/`ModuleScript`, `RemoteEvent`/`RemoteFunction`/`UnreliableRemoteEvent`, а среди частей/моделей — только сильные сигнатуры. `probeExecutor()` проверяет глобалы экзекьютора (`getgenv`, `hookfunction`, `getrawmetatable`, `syn` и т.д. из `EXEC_NAMES`) — это то, по чему клиентские проверки палят эксплойт. Плюс детекторы аномалий: `WalkSpeed` ≠ 16, `JumpPower` ≠ 50, HP, гравитация ≠ 196.2, скорость > 60. Считает риск (сумма рисков найденных сигнатур) и вердикт: «АЧ не найден» / «слабые признаки» / «средний риск» / «высокий риск». Hyperion/Byfron — платформенный анти-тампер Roblox, в иерархии плейса его нет и из Lua он не отключается; это написано в меню. Авто-скан (`ac_auto`, `ac_interval`), кнопки «Сканировать сейчас», «Отчёт в уведомление», «Скопировать отчёт» (`setclipboard`). Копируемый отчёт прогоняется через `toAscii` (транслит кириллицы + `× • —` → ASCII) — в буфере и консоли нет кракозябр; на экране и в уведомлениях остаётся русский.
-- Дамп кода АЧ (кнопки «Слить код АЧ в файл (sperma_ac_dump.txt)» и «Код АЧ в буфер обмена», `dumpAcCode`/`scriptSource`): по найденным `SCAN.scripts` пробует `inst.Source`, затем `decompile`, `getscriptsource`, `dumpstring`, `getscriptbytecode`, затем окружение через `getsenv` (список ключей); пишет всё в `sperma_ac_dump.txt` через `writefile`, если он есть, и/или в буфер. Недоступные исходники помечаются в файле.
-- Панель отчёта: до 16 строк `Drawing.new("Text")` в левом верхнем углу, тоггл `ac_hud`; 1-я строка — вердикт и риск, 2-я — состояние ноуклипа и счётчики, 3-я — платформа Hyperion/Byfron, имя экзекьютора и число его следов, 4-я — итог дампа кода (если запускался), далее находки и аномалии (первой строкой — «Экзекьютор виден проверкам»).
-- Спуфер / бупас удалён по просьбе (кнопки HALF/FULL/ВЫКЛ, `SPOOF`, `applySpoof`, `ac_mode` и т.п. убраны). Не возвращать без прямой просьбы.
-- Ноуклип (тоггл `noclip`, секция «НОУКЛИП», `local NOCLIP`, `applyNoclip` в Heartbeat): всем `BasePart` персонажа ставит `CanCollide = false`, исходные значения запоминает; при выключении тоггла или `_G.__SPERMAHUB_CLEANUP` возвращает `CanCollide`. В строке 2 панели — состояние ноуклипа и счётчики.
-- `snipe_hub.lua` — исправленный Snipe For Animals Hub (прислан пользователем): аим в Legit-режиме крутит `Camera.CFrame` через `CFrame.lookAt` + lerp, мышь/курсор не двигаются (`mousemoverel` в аиме и анти-АФК убран), свой `WorldToScreen` через `Camera:WorldToViewportPoint`. Пока аим активен, камера переводится в `CameraType.Scriptable` (`setCameraAim`), чтобы штатная камера Roblox не перебивала `Camera.CFrame`; после выключения аима/выгрузки возвращается прежний `CameraType`.
-- `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
+## Что внутри (`leet_gui.lua`)
+Вкладка «SpermaHub» — **Баритон**: бот, который сам ищет игроков, идёт к ним и убивает.
+Старые функции (чекер АЧ, дамп кода, ноуклип, спуфер) удалены. Живой код — `brainTick`,
+`cameraTick`, `triggerTick`, `espTick`, `hudTick`.
 
-ESP, мейса, заряда ветра, Crystal Aura, логина, автофармов, аимбота и прочих функций нет в `leet_gui.lua` (ноуклип есть по просьбе). Snipe-хаб живёт отдельно в `snipe_hub.lua`.
+Секция «БАРИТОН» (Left):
+- `baritone` — главный тоггл охоты (по умолчанию выкл). Пока выкл, мозг не работает; ESP живёт отдельно.
+- «Мозг»: `esp_on` (боксы, имя + дистанция, HP-бар), `trigger_on` (триггер-бот), `aim_on` (аимбот), `wasd_on` (сам идёт к цели).
+- `pillar_on` — «Цель высоко: ставить блоки под себя»; `break_on` — «Цель за стеной: ломать стену».
+- `hud_on` — 5 строк `Drawing.new("Text")` слева сверху: статус/цель/режим, мозг, стройка и инструменты, счёт (блоки/удары по стене/удары по цели), камера/ошибка.
+- Кнопка «Выгрузить» → `_G.__SPERMAHUB_CLEANUP`.
+
+Секция «НАСТРОЙКИ БАРИТОНА» (Right): `hunt_range` (10–1000, 300), `aim_smooth` (5–100%, 35),
+`trigger_range` (3–100, 25), `trigger_fov` (10–500 px, 120), `trigger_delay` (0–1000 мс, 80),
+`place_delay` (50–1000 мс, 150), `break_delay` (50–1000 мс, 150),
+`block_name` и `break_name` — имена инструментов (пусто = автопоиск по словам).
+
+Как работает мозг:
+- Цель — ближайший живой игрок (не LocalPlayer) в радиусе `hunt_range`; текущая цель держится, пока не появится заметно ближе (×1.2).
+- Аим: `cameraTick` на время работы баритона ставит `CameraType.Scriptable` (`ensureScriptable`), каждый кадр ставит камеру в голову и крутит её к голове цели (yaw/pitch, сглаживание `aim_smooth`), при выключении возвращает сохранённый `CameraType`. Позиция камеры следует за головой, потому что Scriptable-камера сама за персонажем не ездит.
+- Триггер: когда голова цели в радиусе `trigger_range` и её экранная точка ближе `trigger_fov` px к центру `ViewportSize`, раз в `trigger_delay` жмёт `mouse1click` (fallback `Tool:Activate`); в режимах стройки/ломки молчит.
+- WASD: `moveStep` → `Humanoid:Move(dir, false)` (fallback `Humanoid:MoveTo`) к точке пути; если есть `PathfindingService`, путь пересчитывается раз в 0.6 с и ведёт по waypoints (прыжковые waypoints → `Humanoid.Jump = true`), иначе идёт напрямую. Прыгает, если цель выше или скорость < 1.5 дольше 0.35 с.
+- Стена: `castWall` — луч из своей головы в голову цели (`RaycastParams` с исключением своего и чужого персонажа); пол/ступенька (Normal.Y > 0.7) стеной не считается. Если луч упёрся раньше цели — ищет инструмент по `BREAK_KEYS` (Pickaxe/Кирка/Drill/Hammer/Топор/...), берёт в руку, целится в точку удара и бьёт `Tool:Activate` раз в `break_delay`; ходьба на это время стоит. Нет инструмента — идёт дальше (в обход/в упор).
+- Высоко: при `dy > 4` студа и `pillar_on` ищет блок по `BLOCK_KEYS` (Block/Блок/Brick/Place/Построй/...), берёт в руку, смотрит вниз (`groundBelow` — луч вниз, иначе точка на 3 студа ниже), раз в `place_delay` активирует инструмент и прыгает. Нет блока — прыгает и идёт вперёд (если `wasd_on`).
+- Инструменты ищутся среди `Tool` в персонаже и `Backpack` (`collectTools` / `findTool`, `equipTool` через `Humanoid:EquipTool` + fallback `Parent = char`). Названия сравниваются с учётом регистра (кириллица в списках в двух вариантах). `HELD` помнит взятый инструмент.
+- ESP: `Drawing` Square/Text на каждого игрока (как в Minecraft): чёрно-белый бокс, имя + дистанция, HP-бар; `WorldToViewportPoint` читается терпимо к 2 и 3 возвращаемым значениям (`w2vp`).
+
+## Прочее
+- `leet_obf.lua` — обфусцированная копия меню (Prometheus: шифрование строк, constant array, control-flow flattening, числа выражениями; без VM и AntiTamper — на них экзекьюторы кидают "detected"). Пересобрать: `tools/build_obf.sh` (нужен `prometheus-lua`, конфиг `tools/prometheus.cfg.lua`). Запуск: `loadstring(httpget(".../leet_obf.lua?v=" .. os.time()))()`.
+- `snipe_hub.lua` — отдельный исправленный Snipe For Animals Hub (аим крутит `Camera.CFrame` в `Scriptable`, мышь не двигается). К Баритону не относится, не удалять без просьбы.
 
 ## Правила
 - Ветка: только `freebuff/92be46abb5d8f119bdfdcd1f`. `main` не трогать.
-- Не править без просьбы: `click_bridge.lua`, `sperma.lua`, `sperma_src_rev35.lua`, `neverlose_gui.lua`.
+- Не править без просьбы: `click_bridge.lua`, `sperma.lua`, `sperma_src_rev35.lua`, `neverlose_gui.lua`, `snipe_hub.lua`.
 - Лимит top-level locals ~200: новые locals внутри `do ... end`.
+- После правок `leet_gui.lua`: `luau-compile`, `tools/bootcheck.py`, `.tmp/baritone_test.py`, пересборка `leet_obf.lua` и её bootcheck.
 
 ## Ограничения Matcha
 - `Instance.new` — нет. Только `Drawing`, `UI.AddTab` и правка существующих объектов.
@@ -33,12 +54,12 @@ ESP, мейса, заряда ветра, Crystal Aura, логина, автоф
 - Файлы: только `.txt .lua .luau .json .cfg .dat .ini`.
 - Не уверен в свойстве — ставь через `pcall`.
 - `identifyexecutor()` и `setclipboard` вызывать через `pcall`/проверку типа.
+- Блоки и ломка в Roblox делаются только инструментами самой игры (в `Backpack`), как и в старом Scaffold; универсальных «блоков» без поддержки игры нет.
 
 ## Проверка
-- Синтаксис: `luau-compile --binary leet_gui.lua` (смотреть только exit code, вывод бинарный).
-- Мок-загрузка (меню, виджеты, пара кадров): `/tmp/venv/bin/python tools/bootcheck.py leet_obf.lua` (нужен `pip install lupa` в venv).
-  Установка: `curl -fsSL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip && unzip -o -q /tmp/luau.zip -d /tmp/luaubin`
-- Мок-тест чекера/ноуклипа: `/tmp/venv/bin/python .tmp/ac_test.py leet_gui.lua` (untracked, в репо не входит).
-- Синтаксис `snipe_hub.lua`: `luau-compile --binary snipe_hub.lua`.
-- Мок-тест `snipe_hub.lua`: `/tmp/venv/bin/python .tmp/snipe_test.py snipe_hub.lua` (untracked): камера Scriptable во время аима, CFrame поворачивается к цели, `mousemoverel` не вызывается, после выключения — снова Custom.
-- Живого Roblox и Matcha в облаке нет: поведение проверяет пользователь.
+- Синтаксис: `luau-compile --binary leet_gui.lua` (смотреть только exit code).
+- Мок-загрузка (меню, виджеты, пара кадров): `/tmp/venv/bin/python tools/bootcheck.py leet_gui.lua` (нужен `pip install lupa` в venv).
+  Установка: `curl -fsSL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip && unzip -o -q /tmp/luau.zip -d /tmp/luaubin`; `python3 -m venv /tmp/venv && /tmp/venv/bin/pip -q install lupa`.
+- Мок-тест Баритона: `/tmp/venv/bin/python .tmp/baritone_test.py leet_gui.lua` (untracked, в репо не входит): ESP, Scriptable-камера и поворот к цели, WASD (`Humanoid:Move`), триггер-клики, ломка стены киркой с остановкой ходьбы, блоки вверх с прыжком, возврат камеры и выгрузка.
+- Обфускация: `PATH=/workspace/homes/92be46abb5d8f119bdfdcd1f/.local/bin:$PATH bash tools/build_obf.sh`, затем `bootcheck.py leet_obf.lua`.
+- Живого Roblox и Matcha в облаке нет: поведение (реальные блоки/ломка в конкретной игре) проверяет пользователь.

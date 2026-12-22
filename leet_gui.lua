@@ -1,4 +1,6 @@
--- доларов пр
+-- SpermaHub: Баритон — бот, который сам идёт к игрокам и убивает их.
+-- В мозге: ESP, триггер-бот, аимбот, WASD. Цель высоко — ставит блоки под себя.
+-- За стеной — ломает стену инструментом. Камера крутится через Scriptable.
 if _G.__SPERMAHUB_LOADED then pcall(function() _G.__SPERMAHUB_CLEANUP() end) end
 _G.__SPERMAHUB_LOADED = true
 
@@ -11,6 +13,14 @@ end
 
 local function now() return tick() end
 local function safe(fn, ...) local ok, r = pcall(fn, ...); return ok and r end
+local function clamp(v, lo, hi)
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+local function atan2(y, x)
+    if math.atan2 then return math.atan2(y, x) end
+    return math.atan(y, x)
+end
 
 local Conns = {}
 local function Bind(sig, fn)
@@ -20,14 +30,46 @@ local function Bind(sig, fn)
     return c
 end
 
+local function spawn(fn)
+    if type(task) == "table" and type(task.spawn) == "function" then task.spawn(fn); return end
+    if type(coroutine) == "table" and type(coroutine.create) == "function" then
+        local co = coroutine.create(fn)
+        local ok, err = coroutine.resume(co)
+        if not ok then print("[SpermaHub] " .. tostring(err)) end
+        return
+    end
+    pcall(fn)
+end
+
 local C = {}
 local DEFAULTS = {
-    ac_auto = true,
-    ac_interval = 5,
-    ac_hud = true,
-    noclip = false,
+    baritone = false,
+    esp_on = true,
+    trigger_on = true,
+    aim_on = true,
+    wasd_on = true,
+    pillar_on = true,
+    break_on = true,
+    hud_on = true,
+    hunt_range = 300,
+    aim_smooth = 35,
+    trigger_range = 25,
+    trigger_fov = 120,
+    trigger_delay = 80,
+    place_delay = 150,
+    break_delay = 150,
+    block_name = "",
+    break_name = "",
 }
 for k, v in pairs(DEFAULTS) do C[k] = v end
+
+local function num(key, def, lo, hi)
+    local v = tonumber(C[key])
+    if not v then v = def end
+    if lo and v < lo then v = lo end
+    if hi and v > hi then v = hi end
+    return v
+end
 
 local STATUS = "Готово"
 local function setStatus(text)
@@ -37,415 +79,717 @@ local function setStatus(text)
     if type(notify) == "function" then pcall(notify, STATUS, "SpermaHub", 4) else print("[SpermaHub] " .. STATUS) end
 end
 
--- ========== виджеты ==========
-local SETTABLE = {}
-local SEEN = {}
-local function reg(id) if not SEEN[id] then SEEN[id] = true; table.insert(SETTABLE, id) end; return id end
-
-local function pull()
-    for i = 1, #SETTABLE do
-        local id = SETTABLE[i]
-        local ok, v = pcall(UI.GetValue, id)
-        if ok and v ~= nil then C[id] = v end
-    end
-end
-
--- ========== чекер античита ==========
-local SIGS = {
-    { pat = "anticheat", name = "AntiCheat", risk = 3, strong = true },
-    { pat = "anti cheat", name = "AntiCheat", risk = 3, strong = true },
-    { pat = "anti_cheat", name = "AntiCheat", risk = 3, strong = true },
-    { pat = "anti-cheat", name = "AntiCheat", risk = 3, strong = true },
-    { pat = "sentinel", name = "Sentinel AC", risk = 3, strong = true },
-    { pat = "krypton", name = "Krypton AC", risk = 3, strong = false },
-    { pat = "aegis", name = "Aegis AC", risk = 3, strong = false },
-    { pat = "sentry", name = "Sentry AC", risk = 3, strong = true },
-    { pat = "kronos", name = "Kronos AC", risk = 3, strong = true },
-    { pat = "cubic", name = "Cubic AC", risk = 3, strong = true },
-    { pat = "vanguard", name = "Vanguard AC", risk = 3, strong = true },
-    { pat = "battleye", name = "BattlEye", risk = 3, strong = true },
-    { pat = "easyanticheat", name = "Easy Anti-Cheat", risk = 3, strong = true },
-    { pat = "hyperion", name = "Hyperion / Byfron", risk = 4, strong = true },
-    { pat = "byfron", name = "Hyperion / Byfron", risk = 4, strong = true },
-    { pat = "watchdog", name = "Watchdog", risk = 3, strong = true },
-    { pat = "honeypot", name = "Honeypot", risk = 3, strong = true },
-    { pat = "canary", name = "Canary", risk = 3, strong = true },
-    { pat = "guardian", name = "Guardian AC", risk = 2, strong = true },
-    { pat = "antitamper", name = "AntiTamper", risk = 3, strong = true },
-    { pat = "anti_tamper", name = "AntiTamper", risk = 3, strong = true },
-    { pat = "antiexploit", name = "AntiExploit", risk = 3, strong = true },
-    { pat = "anti_exploit", name = "AntiExploit", risk = 3, strong = true },
-    { pat = "cheatdetect", name = "CheatDetector", risk = 3, strong = false },
-    { pat = "cheat_detect", name = "CheatDetector", risk = 3, strong = false },
-    { pat = "cheat detect", name = "CheatDetector", risk = 3, strong = false },
-    { pat = "exploitdetect", name = "ExploitDetector", risk = 3, strong = false },
-    { pat = "exploit_detect", name = "ExploitDetector", risk = 3, strong = false },
-    { pat = "speeddetect", name = "SpeedDetector", risk = 3, strong = false },
-    { pat = "flydetect", name = "FlyDetector", risk = 3, strong = false },
-    { pat = "detector", name = "Detector", risk = 2, strong = false },
-    { pat = "detection", name = "Detection", risk = 2, strong = false },
-    { pat = "cheat", name = "Cheat-модуль", risk = 2, strong = false },
-    { pat = "suspicious", name = "Suspicious-модуль", risk = 2, strong = false },
-    { pat = "moderation", name = "Модерация", risk = 2, strong = false },
-    { pat = "firewall", name = "Firewall", risk = 2, strong = false },
-}
-
-local function matchSig(name, strongOnly)
-    local n = tostring(name or ""):lower()
-    if n == "" then return nil end
-    local best = nil
-    for i = 1, #SIGS do
-        local s = SIGS[i]
-        if (not strongOnly or s.strong) and n:find(s.pat, 1, true) then
-            if not best or s.risk > best.risk then best = s end
-        end
-    end
-    if not best and not strongOnly then
-        if n == "ac" or n:find("^ac[_-]") or n:find("[_%-]ac$") or n:find("[_%-]ac[_-]") then
-            best = { name = "AC-объект", risk = 2 }
-        end
-    end
-    return best
-end
-
 local COL = {
     green = Color3.new(0.45, 1, 0.55),
     yellow = Color3.new(1, 0.85, 0.35),
     orange = Color3.new(1, 0.6, 0.25),
     red = Color3.new(1, 0.45, 0.45),
     white = Color3.new(0.95, 0.95, 0.95),
-    gray = Color3.new(0.75, 0.8, 0.85),
+    gray = Color3.new(0.7, 0.75, 0.8),
 }
 
-local SCAN = {
-    at = -1000, count = 0, score = 0, level = 0,
-    verdict = "ждёт скан", findings = {}, detectors = {},
-    localScripts = {}, scripts = {}, remotes = {}, traps = {}, execFound = {}, lines = {}, text = "",
-}
+-- ========== персонажи и игроки ==========
+local function myChar() return LocalPlayer and LocalPlayer.Character end
+local function myRoot()
+    local ch = myChar()
+    return ch and ch:FindFirstChild("HumanoidRootPart")
+end
+local function myHum()
+    local ch = myChar()
+    return ch and ch:FindFirstChildOfClass("Humanoid")
+end
+local function playerAlive(plr)
+    if not plr or plr == LocalPlayer then return false end
+    local ch = plr.Character
+    if not ch then return false end
+    local root = ch:FindFirstChild("HumanoidRootPart")
+    if not root then return false end
+    local hum = ch:FindFirstChildOfClass("Humanoid")
+    if hum and (tonumber(hum.Health) or 0) <= 0 then return false end
+    return true
+end
+local function targetPart(plr)
+    local ch = plr and plr.Character
+    if not ch then return nil end
+    return ch:FindFirstChild("Head")
+        or ch:FindFirstChild("UpperTorso")
+        or ch:FindFirstChild("Torso")
+        or ch:FindFirstChild("HumanoidRootPart")
+end
 
-local DUMP = { at = 0, count = 0, okCount = 0, failCount = 0, bytes = 0, file = "", text = "" }
+-- ========== камера и аим ==========
+local AIM = {}
+function AIM.wrapDeg(v) return ((v + 180) % 360) - 180 end
+function AIM.camAngles(cf)
+    local look = cf and cf.LookVector
+    if not look then return 0, 0 end
+    return atan2(-look.X, -look.Z), math.asin(clamp(look.Y, -1, 1))
+end
+function AIM.dir(from, to)
+    local d = to - from
+    local m = d.Magnitude
+    if m < 1e-4 then return nil end
+    return Vector3.new(d.X / m, d.Y / m, d.Z / m)
+end
+function AIM.anglesTo(from, to)
+    local dir = AIM.dir(from, to)
+    if not dir then return nil end
+    return atan2(-dir.X, -dir.Z), math.asin(clamp(dir.Y, -1, 1))
+end
+function AIM.anglesToDir(yaw, pitch)
+    local cp = math.cos(pitch)
+    return Vector3.new(-math.sin(yaw) * cp, math.sin(pitch), -math.cos(yaw) * cp)
+end
 
--- глобалы и функции, по которым клиентские античиты Roblox палят экзекьютор
-local EXEC_NAMES = {
-    "identifyexecutor", "getexecutorname", "getgenv", "getrenv", "getsenv",
-    "getrawmetatable", "setreadonly", "isreadonly", "hookfunction", "hookmetamethod",
-    "newcclosure", "checkcaller", "getnamecallmethod", "getconnections", "firesignal",
-    "firetouchinterest", "saveinstance", "decompile", "getscriptbytecode", "setclipboard",
-    "getclipboard", "request", "syn", "securecall", "setfpscap", "gethui",
-    "getnilinstances", "getloadedmodules", "getinstances", "getscripts", "getcallingscript",
-    "getthreadidentity", "setthreadidentity", "is_sirhurt_closure", "KRNL_LOADED",
-    "getcustomasset", "gethiddenproperty", "sethiddenproperty",
-}
+local CAM = { scriptable = false, saved = nil }
 
-local function getExec(name)
-    local genv = nil
-    if type(getgenv) == "function" then genv = safe(getgenv) end
-    if type(genv) == "table" then
-        local v = safe(function() return genv[name] end)
-        if v ~= nil then return v end
-    end
-    if type(loadstring) == "function" then
-        local fn = safe(loadstring, "return " .. tostring(name))
-        if type(fn) == "function" then
-            local ok, v = pcall(fn)
-            if ok then return v end
+local function ensureScriptable(on)
+    local cam = workspace.CurrentCamera
+    if not cam then CAM.scriptable = false; return end
+    if on then
+        if not CAM.scriptable then
+            CAM.saved = cam.CameraType
+            CAM.scriptable = true
         end
+        if cam.CameraType ~= Enum.CameraType.Scriptable then
+            pcall(function() cam.CameraType = Enum.CameraType.Scriptable end)
+        end
+    elseif CAM.scriptable then
+        CAM.scriptable = false
+        local t = CAM.saved or Enum.CameraType.Custom
+        CAM.saved = nil
+        pcall(function() cam.CameraType = t end)
     end
-    return nil
 end
 
-local function probeExecutor()
-    local found = {}
-    for i = 1, #EXEC_NAMES do
-        if getExec(EXEC_NAMES[i]) ~= nil then table.insert(found, EXEC_NAMES[i]) end
-    end
-    return found
+local function aimCamera(cam, pos, lookPoint, dt, smooth)
+    if not cam or not pos or not lookPoint then return false end
+    local curYaw, curPitch = AIM.camAngles(cam.CFrame)
+    local desYaw, desPitch = AIM.anglesTo(pos, lookPoint)
+    if not desYaw then return false end
+    local s = clamp(smooth, 0.02, 1)
+    local f = 1 - (1 - s) ^ ((dt or 0.016) * 60)
+    local dyaw = AIM.wrapDeg(math.deg(desYaw - curYaw)) * f
+    local dpitch = math.deg(desPitch - curPitch) * f
+    local ny = curYaw + math.rad(dyaw)
+    local np = clamp(curPitch + math.rad(dpitch), -math.rad(89), math.rad(89))
+    local dir = AIM.anglesToDir(ny, np)
+    pcall(function() cam.CFrame = CFrame.lookAt(pos, pos + dir) end)
+    return true
 end
 
-local function collectDetectors()
+local function w2vp(cam, pos)
+    local ok, a, b, c = pcall(function() return cam:WorldToViewportPoint(pos) end)
+    if not ok or a == nil then return nil, false end
+    local on = true
+    if type(b) == "boolean" then on = b elseif type(c) == "boolean" then on = c end
+    return a, on
+end
+
+-- ========== инструменты (блоки и ломка) ==========
+local BLOCK_KEYS = {
+    "block", "блок", "Блок", "brick", "кирпич", "Кирпич", "place", "Постав", "постав",
+    "build", "строй", "plate", "плит", "stud", "scaffold", "tower", "brick",
+}
+local BREAK_KEYS = {
+    "pickaxe", "pick", "кирк", "Кирк", "drill", "дрель", "breaker", "break", "лома", "Лома",
+    "ломк", "mine", "коп", "Коп", "hammer", "молот", "Молот", "axe", "топор", "Топор",
+    "shovel", "лопат", "Лопат", "destroy", "разруш", "punch", "удар",
+}
+
+local function collectTools()
     local out = {}
-    local ch = LocalPlayer and LocalPlayer.Character
-    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-    local root = ch and ch:FindFirstChild("HumanoidRootPart")
-    if hum then
-        local ws = safe(function() return hum.WalkSpeed end)
-        if type(ws) == "number" and math.abs(ws - 16) > 0.01 then
-            table.insert(out, string.format("WalkSpeed = %.1f (норма 16)", ws))
-        end
-        local jp = safe(function() return hum.JumpPower end)
-        if type(jp) == "number" and math.abs(jp - 50) > 0.01 then
-            table.insert(out, string.format("JumpPower = %.1f (норма 50)", jp))
-        end
-        local hp = safe(function() return hum.Health end)
-        local mx = safe(function() return hum.MaxHealth end)
-        if type(hp) == "number" and type(mx) == "number" and (hp > mx + 0.01 or hp <= 0) then
-            table.insert(out, string.format("HP = %.0f / %.0f", hp, mx))
-        end
-    end
-    local g = safe(function() return workspace.Gravity end)
-    if type(g) == "number" and math.abs(g - 196.2) > 1 then
-        table.insert(out, string.format("Гравитация = %.0f (норма 196.2)", g))
-    end
-    if root then
-        local v = safe(function() return root.AssemblyLinearVelocity end)
-        if v == nil then v = safe(function() return root.Velocity end) end
-        if v ~= nil then
-            local okM, sp = pcall(function() return v.Magnitude end)
-            if okM and type(sp) == "number" and sp > 60 then
-                table.insert(out, string.format("Скорость = %.0f студ/с (норма до 60)", sp))
+    local function addContainer(inst, held)
+        if not inst then return end
+        local ok, d = pcall(function() return inst:GetDescendants() end)
+        if not ok or type(d) ~= "table" then return end
+        for i = 1, #d do
+            local v = d[i]
+            if safe(function() return v:IsA("Tool") end) then
+                out[#out + 1] = { tool = v, held = held }
             end
         end
     end
+    addContainer(myChar(), true)
+    local bp = safe(function() return LocalPlayer:FindFirstChildOfClass("Backpack") end)
+    if not bp then bp = safe(function() return LocalPlayer:FindFirstChild("Backpack") end) end
+    addContainer(bp, false)
     return out
 end
 
-local function collectRoots()
-    local roots = {}
-    local function add(inst, label)
-        if inst then roots[#roots + 1] = { inst = inst, label = label } end
-    end
-    add(workspace, "workspace")
-    add(safe(function() return game:GetService("ReplicatedStorage") end), "ReplicatedStorage")
-    add(safe(function() return game:GetService("ReplicatedFirst") end), "ReplicatedFirst")
-    if LocalPlayer then
-        add(safe(function() return LocalPlayer:FindFirstChild("PlayerScripts") end), "PlayerScripts")
-        add(safe(function() return LocalPlayer:FindFirstChild("PlayerGui") end), "PlayerGui")
-    end
-    return roots
+local function trim(s)
+    s = tostring(s or "")
+    s = s:gsub("^%s+", ""):gsub("%s+$", "")
+    return s
 end
 
-local function composeLines()
-    local lines, text = {}, {}
-    local function add(s, color)
-        lines[#lines + 1] = { s, color }
-        text[#text + 1] = s
+local function nameHasAny(nm, patterns)
+    local n = tostring(nm or "")
+    local low = n:lower()
+    for i = 1, #patterns do
+        local p = patterns[i]
+        if n:find(p, 1, true) or low:find(p, 1, true) then return true end
     end
-    local lvl = SCAN.level or 0
-    local vcol = lvl == 0 and COL.green or (lvl == 1 and COL.yellow or COL.red)
-    local placeId = safe(function() return game.PlaceId end)
-    add(string.format("АЧ-ЧЕКЕР | плейс %s | %s (риск %d)",
-        tostring(placeId or "?"), tostring(SCAN.verdict), tonumber(SCAN.score) or 0), vcol)
-    add(string.format("Ноуклип: %s | скриптов: %d | ремоутов: %d | ловушек: %d",
-        C.noclip and "ВКЛ" or "выкл", #(SCAN.localScripts or {}), #(SCAN.remotes or {}), #(SCAN.traps or {})), COL.white)
-    local ex = safe(function() return identifyexecutor() end)
-    if type(ex) ~= "string" or ex == "" then ex = "не виден" end
-    local clock = safe(function() return os.date("%H:%M:%S") end) or "--:--:--"
-    add(string.format("Hyperion/Byfron: платформа | экзекьютор: %s | следов: %d | скан #%d в %s",
-        ex, #(SCAN.execFound or {}), SCAN.count or 0, clock), COL.gray)
-    local shown = 0
-    for i = 1, #SCAN.findings do
-        if shown >= 7 then break end
-        local f = SCAN.findings[i]
-        add(string.format("• %s ×%d — %s", f.name, f.count, f.sample), COL.yellow)
-        shown = shown + 1
-    end
-    if shown == 0 then add("• АЧ-объекты не найдены", COL.green) end
-    if DUMP.at > 0 then
-        add(string.format("Код АЧ: %d из %d, %d байт → %s", DUMP.okCount, DUMP.count, DUMP.bytes,
-            DUMP.file ~= "" and DUMP.file or "файл не записан (смотри буфер)"), COL.white)
-    end
-    local dshown = 0
-    for i = 1, #SCAN.detectors do
-        if dshown >= 4 then break end
-        add("! " .. SCAN.detectors[i], COL.orange)
-        dshown = dshown + 1
-    end
-    if dshown == 0 then add("! Детекторных аномалий нет", COL.green) end
-    SCAN.lines = lines
-    SCAN.text = table.concat(text, "\n")
+    return false
 end
 
-local function scanNow()
-    SCAN.findings = {}
-    SCAN.localScripts, SCAN.scripts, SCAN.remotes, SCAN.traps = {}, {}, {}, {}
-    local map = {}
-    local seen = {}
-    local roots = collectRoots()
-    local function addFinding(sig, inst, container, nm, cls)
-        local e = map[sig.name]
-        if not e then
-            local full = safe(function() return inst:GetFullName() end)
-            if type(full) ~= "string" or full == "" then full = container .. "." .. nm end
-            if #full > 64 then full = string.sub(full, 1, 61) .. "..." end
-            e = { name = sig.name, risk = sig.risk, count = 0, sample = full .. " (" .. cls .. ")" }
-            map[sig.name] = e
-            table.insert(SCAN.findings, e)
+local function findTool(custom, keys)
+    local list = collectTools()
+    local c = trim(custom):lower()
+    if c ~= "" then
+        for i = 1, #list do
+            local nm = tostring(safe(function() return list[i].tool.Name end) or "")
+            if nm:lower():find(c, 1, true) then return list[i].tool, list[i].held end
         end
-        e.count = e.count + 1
     end
-    for r = 1, #roots do
-        local root = roots[r]
-        local ok, d = pcall(function() return root.inst:GetDescendants() end)
-        if ok and type(d) == "table" then
-            for i = 1, #d do
-                local v = d[i]
-                if not seen[v] then
-                    seen[v] = true
-                    local cls = safe(function() return v.ClassName end)
-                    local nm = safe(function() return v.Name end)
-                    if type(cls) == "string" and type(nm) == "string" then
-                        if cls == "LocalScript" or cls == "Script" or cls == "ModuleScript" then
-                            local sig = matchSig(nm, false)
-                            if sig then
-                                addFinding(sig, v, root.label, nm, cls)
-                                table.insert(SCAN.scripts, v)
-                                if cls == "LocalScript" then table.insert(SCAN.localScripts, v) end
-                            end
-                        elseif cls == "RemoteEvent" or cls == "RemoteFunction" or cls == "UnreliableRemoteEvent" then
-                            local sig = matchSig(nm, false)
-                            if sig then
-                                addFinding(sig, v, root.label, nm, cls)
-                                table.insert(SCAN.remotes, v)
-                            end
-                        elseif cls == "Part" or cls == "Model" or cls == "MeshPart" or cls == "WedgePart" or cls == "SpawnLocation" then
-                            local sig = matchSig(nm, true)
-                            if sig then
-                                addFinding(sig, v, root.label, nm, cls)
-                                table.insert(SCAN.traps, v)
+    for i = 1, #list do
+        local nm = safe(function() return list[i].tool.Name end)
+        if nameHasAny(nm, keys) then return list[i].tool, list[i].held end
+    end
+    return nil, false
+end
+
+local HELD = nil
+local function equipTool(tool)
+    local char = myChar()
+    local hum = myHum()
+    if not char or not hum or not tool then return false end
+    if tool.Parent == char then HELD = tool; return true end
+    pcall(function() hum:EquipTool(tool) end)
+    if tool.Parent ~= char then pcall(function() tool.Parent = char end) end
+    if tool.Parent == char then HELD = tool; return true end
+    return false
+end
+
+local function heldTool()
+    local ch = myChar()
+    local t = ch and ch:FindFirstChildOfClass("Tool")
+    if t then return t end
+    if HELD and HELD.Parent == ch then return HELD end
+    return nil
+end
+
+local function clickMouse()
+    if type(mouse1click) == "function" then pcall(mouse1click); return true end
+    if type(mouse1press) == "function" and type(mouse1release) == "function" then
+        pcall(mouse1press); pcall(mouse1release); return true
+    end
+    if type(keypress) == "function" and type(keyrelease) == "function" then
+        pcall(keypress, 0x01); pcall(keyrelease, 0x01); return true
+    end
+    return false
+end
+
+local function activateTool(tool)
+    if not tool then return false end
+    return pcall(function() tool:Activate() end)
+end
+
+local function placeFire(tool)
+    if tool and activateTool(tool) then return true end
+    return clickMouse()
+end
+
+local function attackFire(tool)
+    if clickMouse() then return true end
+    return activateTool(tool)
+end
+
+-- ========== состояние и статистика ==========
+local ST = {
+    target = nil, targetDist = nil, targetPart = nil, targetAt = 0,
+    mode = "idle", breakPoint = nil, placePoint = nil,
+    moveDir = nil, stuck = 0, lastJump = -10,
+    lastAttack = -10, lastPlace = -10, lastBreak = -10,
+    noBreakWarn = -10, noBlockWarn = -10, err = nil,
+}
+local STATS = { placed = 0, wallHits = 0, hits = 0 }
+
+-- ========== путь (PathfindingService, если есть) ==========
+local PF = { svc = nil, waypoints = {}, idx = 1, at = -1000, busy = false, goal = nil }
+pcall(function() PF.svc = game:GetService("PathfindingService") end)
+
+local function pathReady()
+    if not PF.svc then return false end
+    return type(safe(function() return PF.svc.CreatePath end)) == "function"
+end
+
+local function requestPath(fromPos, goalPos)
+    if not pathReady() or PF.busy then return end
+    PF.busy = true
+    PF.goal = goalPos
+    spawn(function()
+        local ok, wps = pcall(function()
+            local params = {}
+            pcall(function()
+                params.AgentRadius = 2
+                params.AgentHeight = 5
+                params.AgentCanJump = true
+                params.AgentCanClimb = true
+                params.AgentCanSwim = true
+            end)
+            local path = PF.svc:CreatePath(params)
+            path:ComputeAsync(fromPos, goalPos)
+            local st = safe(function() return path.Status end)
+            if st ~= Enum.PathStatus.Success then return nil end
+            return path:GetWaypoints()
+        end)
+        PF.busy = false
+        PF.at = now()
+        if ok and type(wps) == "table" and #wps > 0 then
+            PF.waypoints = wps
+            PF.idx = 1
+        else
+            PF.waypoints = {}
+            PF.idx = 1
+        end
+    end)
+end
+
+local function ensurePath(root, goalPos)
+    if not pathReady() then return end
+    local goal = PF.goal
+    local moved = goal and (goal - goalPos).Magnitude or math.huge
+    if (not PF.busy) and now() - (PF.at or -1000) >= 0.6 and moved > 8 then
+        requestPath(root.Position, goalPos)
+    end
+end
+
+local function pathPoint(root)
+    local wps = PF.waypoints
+    if #wps == 0 then return nil, false end
+    local i = PF.idx or 1
+    while i <= #wps do
+        local wp = wps[i]
+        local pos = safe(function() return wp.Position end)
+        if not pos then
+            i = i + 1
+        else
+            local d = (pos - root.Position).Magnitude
+            if d < 3 then
+                i = i + 1
+            else
+                PF.idx = i
+                local act = safe(function() return wp.Action end)
+                return pos, act == Enum.PathWaypointAction.Jump
+            end
+        end
+    end
+    PF.idx = i
+    PF.waypoints = {}
+    return nil, false
+end
+
+-- ========== движение WASD (Humanoid:Move) ==========
+local function moveStep(root, hum, pos)
+    local d = pos - root.Position
+    local m = math.sqrt(d.X * d.X + d.Z * d.Z)
+    if m < 0.05 then ST.moveDir = nil; return false end
+    local dir = Vector3.new(d.X / m, 0, d.Z / m)
+    ST.moveDir = dir
+    local ok = false
+    if type(hum.Move) == "function" then
+        ok = pcall(function() hum:Move(dir, false) end)
+    end
+    if not ok and type(hum.MoveTo) == "function" then
+        ok = pcall(function() hum:MoveTo(root.Position + dir * 8) end)
+    end
+    return ok
+end
+
+-- ========== поиск цели ==========
+local function pickTarget(range)
+    local root = myRoot()
+    if not root then return nil, nil, nil end
+    local rp = root.Position
+    local cur, curD, curPart = nil, nil, nil
+    if ST.target and playerAlive(ST.target) then
+        local cp = targetPart(ST.target)
+        if cp then
+            local cd = (cp.Position - rp).Magnitude
+            if cd <= range then cur, curD, curPart = ST.target, cd, cp end
+        end
+    end
+    local best, bestD, bestPart = nil, nil, nil
+    local list = safe(function() return Players:GetPlayers() end) or {}
+    for i = 1, #list do
+        local plr = list[i]
+        if playerAlive(plr) then
+            local part = targetPart(plr)
+            if part then
+                local d = (part.Position - rp).Magnitude
+                if d <= range and (bestD == nil or d < bestD) then
+                    best, bestD, bestPart = plr, d, part
+                end
+            end
+        end
+    end
+    if cur and (bestD == nil or curD <= bestD * 1.2) then
+        return cur, curD, curPart
+    end
+    return best, bestD, bestPart
+end
+
+-- ========== стена между нами и целью ==========
+local function castWall(origin, dest, targetChar)
+    local ok, hit = pcall(function()
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local ign = {}
+        local ch = myChar()
+        if ch then table.insert(ign, ch) end
+        if targetChar then table.insert(ign, targetChar) end
+        params.FilterDescendantsInstances = ign
+        return workspace:Raycast(origin, dest - origin, params)
+    end)
+    if not ok or not hit then return nil, nil end
+    local hp = safe(function() return hit.Position end)
+    if not hp then return nil, nil end
+    local total = (dest - origin).Magnitude
+    local hd = (hp - origin).Magnitude
+    if total < 1e-3 or hd >= total - 2 then return nil, nil end
+    local n = safe(function() return hit.Normal end)
+    local ny = n and safe(function() return n.Y end)
+    if type(ny) == "number" and ny > 0.7 then return nil, nil end -- пол/ступенька, не стена
+    return hit, hp
+end
+
+local function groundBelow(root)
+    local p = root.Position
+    local ok, hit = pcall(function()
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local ign = {}
+        local ch = myChar()
+        if ch then table.insert(ign, ch) end
+        params.FilterDescendantsInstances = ign
+        return workspace:Raycast(p, Vector3.new(0, -10, 0), params)
+    end)
+    if ok and hit then
+        local hp = safe(function() return hit.Position end)
+        if hp then return hp end
+    end
+    return Vector3.new(p.X, p.Y - 3, p.Z)
+end
+
+-- ========== мозг ==========
+local function brainTick(dt)
+    local root = myRoot()
+    local hum = myHum()
+    if not root or not hum then
+        ST.mode, ST.target, ST.targetPart, ST.moveDir, ST.breakPoint, ST.placePoint = "idle", nil, nil, nil, nil, nil
+        return
+    end
+    if C.baritone ~= true then
+        ST.mode, ST.target, ST.targetPart, ST.moveDir, ST.breakPoint, ST.placePoint = "idle", nil, nil, nil, nil, nil
+        return
+    end
+    if (tonumber(hum.Health) or 0) <= 0 then
+        ST.mode, ST.moveDir = "idle", nil
+        return
+    end
+
+    local range = num("hunt_range", 300, 10, 1000)
+    local target, dist, part = pickTarget(range)
+    ST.target, ST.targetDist, ST.targetPart = target, dist, part
+    if target then ST.targetAt = now() end
+    if not target or not part then
+        ST.mode, ST.breakPoint, ST.placePoint, ST.moveDir = "idle", nil, nil, nil
+        return
+    end
+
+    local rp = root.Position
+    local tpos = part.Position
+    local delta = tpos - rp
+    local flatDist = math.sqrt(delta.X * delta.X + delta.Z * delta.Z)
+    local dy = delta.Y
+
+    -- 1) стена между нами и целью: ломаем инструментом
+    if C.break_on == true then
+        local hit, hitPos = castWall(Vector3.new(rp.X, rp.Y + 2, rp.Z), tpos, target.Character)
+        if hit and hitPos then
+            local tool = findTool(C.break_name, BREAK_KEYS)
+            ST.breakPoint = hitPos
+            ST.placePoint = nil
+            ST.moveDir = nil
+            if tool then
+                ST.mode = "break"
+                ST.noBreakWarn = 0
+                equipTool(tool)
+                local delay = num("break_delay", 150, 50, 1000) / 1000
+                if now() - (ST.lastBreak or -10) >= delay then
+                    ST.lastBreak = now()
+                    if placeFire(heldTool() or tool) then
+                        STATS.wallHits = STATS.wallHits + 1
+                    end
+                end
+                return
+            end
+            -- инструмента нет: идём дальше (в обход / в упор), предупреждение в HUD
+            if now() - (ST.noBreakWarn or -10) > 3 then ST.noBreakWarn = now() end
+        else
+            ST.breakPoint = nil
+        end
+    else
+        ST.breakPoint = nil
+    end
+
+    -- 2) цель высоко: ставим блоки под себя, пока не доберёмся
+    if C.pillar_on == true and dy > 4 then
+        local tool = findTool(C.block_name, BLOCK_KEYS)
+        ST.placePoint = groundBelow(root)
+        ST.breakPoint = nil
+        ST.mode = "tower"
+        ST.moveDir = nil
+        if tool then
+            ST.noBlockWarn = 0
+            equipTool(tool)
+            local delay = num("place_delay", 150, 50, 1000) / 1000
+            if now() - (ST.lastPlace or -10) >= delay then
+                ST.lastPlace = now()
+                if placeFire(heldTool() or tool) then
+                    STATS.placed = STATS.placed + 1
+                end
+                pcall(function() hum.Jump = true end)
+            end
+        else
+            -- блока нет: прыгаем и идём вперёд
+            ST.noBlockWarn = now()
+            if now() - (ST.lastJump or -10) >= 0.4 then
+                ST.lastJump = now()
+                pcall(function() hum.Jump = true end)
+            end
+            if C.wasd_on == true then
+                moveStep(root, hum, tpos)
+                ST.mode = "tower"
+            end
+        end
+        return
+    end
+    ST.placePoint = nil
+
+    -- 3) WASD: идём к цели
+    if C.wasd_on == true then
+        ST.mode = "walk"
+        ensurePath(root, tpos)
+        local wp, wpJump = pathPoint(root)
+        moveStep(root, hum, wp or tpos)
+        if wpJump then pcall(function() hum.Jump = true end) end
+
+        local v = safe(function() return root.AssemblyLinearVelocity end)
+        if v == nil then v = safe(function() return root.Velocity end) end
+        local hs = 0
+        if v then
+            local okS, s = pcall(function() return math.sqrt(v.X * v.X + v.Z * v.Z) end)
+            if okS and type(s) == "number" then hs = s end
+        end
+        if hs < 1.5 then ST.stuck = (ST.stuck or 0) + (dt or 0.016) else ST.stuck = 0 end
+        local wantJump = (dy > 1.5 and flatDist < 16) or ((ST.stuck or 0) > 0.35)
+        if wantJump and now() - (ST.lastJump or -10) >= 0.35 then
+            ST.lastJump = now()
+            ST.stuck = 0
+            pcall(function() hum.Jump = true end)
+        end
+    else
+        ST.mode = "wait"
+        ST.moveDir = nil
+    end
+end
+
+local function cameraTick(dt)
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    if C.baritone ~= true then ensureScriptable(false); return end
+    local mode = ST.mode or "idle"
+    local need = (C.aim_on == true) or mode == "tower" or mode == "break"
+    if not need then ensureScriptable(false); return end
+    local root = myRoot()
+    if not root then ensureScriptable(false); return end
+    ensureScriptable(true)
+    local ch = myChar()
+    local head = ch and ch:FindFirstChild("Head")
+    local pos = (head and head.Position) or Vector3.new(root.Position.X, root.Position.Y + 1.5, root.Position.Z)
+    local lookPoint = nil
+    if mode == "tower" and ST.placePoint then
+        lookPoint = ST.placePoint
+    elseif mode == "break" and ST.breakPoint then
+        lookPoint = ST.breakPoint
+    else
+        local tpart = nil
+        if ST.target and playerAlive(ST.target) then tpart = targetPart(ST.target) end
+        if C.aim_on == true and tpart then lookPoint = tpart.Position end
+    end
+    if lookPoint then
+        local smooth = num("aim_smooth", 35, 5, 100) / 100
+        if mode == "tower" or mode == "break" then smooth = math.max(smooth, 0.6) end
+        aimCamera(cam, pos, lookPoint, dt, smooth)
+    else
+        local curYaw, curPitch = AIM.camAngles(cam.CFrame)
+        local dir = AIM.anglesToDir(curYaw, curPitch)
+        pcall(function() cam.CFrame = CFrame.lookAt(pos, pos + dir) end)
+    end
+end
+
+local function triggerTick()
+    if C.baritone ~= true or C.trigger_on ~= true then return end
+    if ST.mode == "tower" or ST.mode == "break" then return end
+    local target = ST.target
+    if not target or not playerAlive(target) then return end
+    local cam = workspace.CurrentCamera
+    local root = myRoot()
+    local part = targetPart(target)
+    if not cam or not root or not part then return end
+    local dist = (part.Position - root.Position).Magnitude
+    if dist > num("trigger_range", 25, 3, 100) then return end
+    local sp, on = w2vp(cam, part.Position)
+    if not sp or not on then return end
+    local vp = safe(function() return cam.ViewportSize end) or Vector2.new(1920, 1080)
+    local cx, cy = (vp.X or 1920) / 2, (vp.Y or 1080) / 2
+    local px = math.sqrt((sp.X - cx) ^ 2 + (sp.Y - cy) ^ 2)
+    if px > num("trigger_fov", 120, 10, 500) then return end
+    local delay = num("trigger_delay", 80, 0, 1000) / 1000
+    if now() - (ST.lastAttack or -10) < delay then return end
+    ST.lastAttack = now()
+    if attackFire(heldTool()) then
+        STATS.hits = STATS.hits + 1
+    end
+end
+
+-- ========== ESP (как в Minecraft): бокс, имя, HP ==========
+local ESP = { frames = {} }
+
+local function hideFrame(fr)
+    pcall(function()
+        fr.boxOut.Visible = false
+        fr.boxIn.Visible = false
+        fr.nameT.Visible = false
+        fr.hpBg.Visible = false
+        fr.hpFg.Visible = false
+    end)
+end
+
+local function removeFrame(plr)
+    local fr = ESP.frames[plr]
+    if not fr then return end
+    pcall(function()
+        for _, d in pairs(fr) do pcall(function() d:Remove() end) end
+    end)
+    ESP.frames[plr] = nil
+end
+
+local function mkFrame(plr)
+    local ok, fr = pcall(function()
+        local boxOut = Drawing.new("Square")
+        boxOut.Filled = false
+        boxOut.Thickness = 3
+        boxOut.Color = Color3.new(0, 0, 0)
+        boxOut.ZIndex = 2
+        boxOut.Visible = false
+        local boxIn = Drawing.new("Square")
+        boxIn.Filled = false
+        boxIn.Thickness = 1
+        boxIn.Color = Color3.new(1, 1, 1)
+        boxIn.Transparency = 0.85
+        boxIn.ZIndex = 2
+        boxIn.Visible = false
+        local nameT = Drawing.new("Text")
+        nameT.Center = true
+        nameT.Outline = true
+        nameT.Color = Color3.new(1, 1, 1)
+        nameT.Size = 14
+        nameT.ZIndex = 3
+        nameT.Visible = false
+        local hpBg = Drawing.new("Square")
+        hpBg.Filled = true
+        hpBg.Color = Color3.new(0.08, 0.08, 0.08)
+        hpBg.ZIndex = 2
+        hpBg.Visible = false
+        local hpFg = Drawing.new("Square")
+        hpFg.Filled = true
+        hpFg.Color = Color3.new(0.3, 0.95, 0.35)
+        hpFg.ZIndex = 3
+        hpFg.Visible = false
+        return { boxOut = boxOut, boxIn = boxIn, nameT = nameT, hpBg = hpBg, hpFg = hpFg }
+    end)
+    if ok and fr then ESP.frames[plr] = fr end
+end
+
+local function espTick()
+    if type(Drawing) ~= "table" or type(Drawing.new) ~= "function" then return end
+    local cam = safe(function() return workspace.CurrentCamera end)
+    local list = safe(function() return Players:GetPlayers() end) or {}
+    local myR = myRoot()
+    for i = 1, #list do
+        local plr = list[i]
+        if plr ~= LocalPlayer then
+            local fr = ESP.frames[plr]
+            if not fr then mkFrame(plr); fr = ESP.frames[plr] end
+            if fr then
+                local shown = false
+                if C.esp_on == true and cam and playerAlive(plr) then
+                    local ch = plr.Character
+                    local root = ch and ch:FindFirstChild("HumanoidRootPart")
+                    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                    if root then
+                        local rp = root.Position
+                        local top, onT = w2vp(cam, Vector3.new(rp.X, rp.Y + 3, rp.Z))
+                        local bot = w2vp(cam, Vector3.new(rp.X, rp.Y - 3.5, rp.Z))
+                        if top and bot and onT then
+                            local h = math.abs(bot.Y - top.Y)
+                            local y = math.min(top.Y, bot.Y)
+                            if h >= 6 then
+                                local w = h * 0.62
+                                local x = top.X - w / 2
+                                local hp = tonumber(hum and hum.Health) or 100
+                                local maxhp = math.max(tonumber(hum and hum.MaxHealth) or 100, 1)
+                                local k = clamp(hp / maxhp, 0, 1)
+                                local dist = myR and math.floor((rp - myR.Position).Magnitude + 0.5) or 0
+                                pcall(function()
+                                    fr.boxOut.Position = Vector2.new(x, y)
+                                    fr.boxOut.Size = Vector2.new(w, h)
+                                    fr.boxOut.Visible = true
+                                    fr.boxIn.Position = Vector2.new(x, y)
+                                    fr.boxIn.Size = Vector2.new(w, h)
+                                    fr.boxIn.Visible = true
+                                    fr.nameT.Text = tostring(plr.Name) .. " [" .. tostring(dist) .. " студ]"
+                                    fr.nameT.Position = Vector2.new(top.X, y - 18)
+                                    fr.nameT.Visible = true
+                                    fr.hpBg.Position = Vector2.new(x - 7, y)
+                                    fr.hpBg.Size = Vector2.new(3, h)
+                                    fr.hpBg.Visible = true
+                                    fr.hpFg.Position = Vector2.new(x - 7, y + h * (1 - k))
+                                    fr.hpFg.Size = Vector2.new(3, h * k)
+                                    fr.hpFg.Color = Color3.new(1 - k * 0.85, k * 0.9, 0.2)
+                                    fr.hpFg.Visible = true
+                                end)
+                                shown = true
                             end
                         end
                     end
                 end
+                if not shown then hideFrame(fr) end
             end
         end
     end
-    table.sort(SCAN.findings, function(a, b)
-        if a.risk ~= b.risk then return a.risk > b.risk end
-        if a.count ~= b.count then return a.count > b.count end
-        return tostring(a.name) < tostring(b.name)
-    end)
-    local score = 0
-    for i = 1, #SCAN.findings do score = score + SCAN.findings[i].risk end
-    SCAN.score = score
-    if score == 0 then
-        SCAN.verdict, SCAN.level = "АЧ не найден", 0
-    elseif score <= 3 then
-        SCAN.verdict, SCAN.level = "слабые признаки АЧ", 1
-    elseif score <= 7 then
-        SCAN.verdict, SCAN.level = "АЧ найден (средний риск)", 2
-    else
-        SCAN.verdict, SCAN.level = "АЧ найден (высокий риск)", 3
-    end
-    SCAN.execFound = probeExecutor()
-    SCAN.detectors = collectDetectors()
-    if #SCAN.execFound > 0 then
-        local names = {}
-        for i = 1, math.min(3, #SCAN.execFound) do table.insert(names, SCAN.execFound[i]) end
-        table.insert(SCAN.detectors, 1, string.format("Экзекьютор виден проверкам: %d функц. (%s)",
-            #SCAN.execFound, table.concat(names, ", ")))
-    end
-    SCAN.at = now()
-    SCAN.count = (SCAN.count or 0) + 1
-    composeLines()
 end
 
--- ========== дамп кода античита ==========
-
-local function scriptSource(inst)
-    local ok, src = pcall(function() return inst.Source end)
-    if ok and type(src) == "string" and #src > 0 then return src, "Source" end
-    local tries = { "decompile", "getscriptsource", "dumpstring", "getscriptbytecode" }
-    for i = 1, #tries do
-        local fn = getExec(tries[i])
-        if type(fn) == "function" then
-            local ok2, res = pcall(fn, inst)
-            if ok2 and type(res) == "string" and #res > 0 then return res, tries[i] end
-        end
-    end
-    local gsenv = getExec("getsenv")
-    if type(gsenv) == "function" then
-        local ok3, env = pcall(gsenv, inst)
-        if ok3 and type(env) == "table" then
-            local keys = {}
-            for k, v in pairs(env) do
-                table.insert(keys, tostring(k) .. " (" .. type(v) .. ")")
-            end
-            table.sort(keys)
-            if #keys > 0 then
-                return "-- исходник недоступен, окружение скрипта:\n" .. table.concat(keys, "\n"), "getsenv"
-            end
-        end
-    end
-    return nil, nil
-end
-
-local function dumpAcCode()
-    pcall(scanNow)
-    local scripts = SCAN.scripts or {}
-    local out = {}
-    local placeId = safe(function() return game.PlaceId end)
-    table.insert(out, "SpermaHub AC dump | place " .. tostring(placeId or "?") .. " | scripts: " .. #scripts)
-    local okCount, failCount, totalBytes = 0, 0, 0
-    for i = 1, #scripts do
-        local inst = scripts[i]
-        local nm = safe(function() return inst.Name end) or "?"
-        local full = safe(function() return inst:GetFullName() end) or nm
-        local cls = safe(function() return inst.ClassName end) or "?"
-        local src, via = scriptSource(inst)
-        if src then
-            okCount = okCount + 1
-            totalBytes = totalBytes + #src
-            table.insert(out, "===== [" .. cls .. "] " .. full .. " (" .. tostring(via) .. ", " .. #src .. " bytes) =====")
-            table.insert(out, src)
-        else
-            failCount = failCount + 1
-            table.insert(out, "===== [" .. cls .. "] " .. full .. " - код недоступен =====")
-        end
-    end
-    local text = table.concat(out, "\n")
-    local savedPath = ""
-    if type(writefile) == "function" then
-        local path = "sperma_ac_dump.txt"
-        if pcall(writefile, path, text) then savedPath = path end
-    end
-    DUMP.at = now()
-    DUMP.count = #scripts
-    DUMP.okCount = okCount
-    DUMP.failCount = failCount
-    DUMP.bytes = totalBytes
-    DUMP.file = savedPath
-    DUMP.text = text
-    composeLines()
-    return savedPath, okCount, failCount, #scripts
-end
-
--- ========== ноуклип ==========
-local NOCLIP = { on = false, hud = false, saved = {} }
-
-local function applyNoclip()
-    if C.noclip == true then
-        NOCLIP.on = true
-        local ch = LocalPlayer and LocalPlayer.Character
-        if not ch then return end
-        local ok, d = pcall(function() return ch:GetDescendants() end)
-        if not ok or type(d) ~= "table" then return end
-        for i = 1, #d do
-            local p = d[i]
-            if safe(function() return p:IsA("BasePart") end) then
-                if NOCLIP.saved[p] == nil then
-                    local orig = safe(function() return p.CanCollide end)
-                    NOCLIP.saved[p] = orig == true
-                end
-                pcall(function() if p.CanCollide ~= false then p.CanCollide = false end end)
-            end
-        end
-    elseif NOCLIP.on then
-        NOCLIP.on = false
-        for p, orig in pairs(NOCLIP.saved) do
-            pcall(function() p.CanCollide = orig end)
-        end
-        NOCLIP.saved = {}
-    end
-end
-
--- ========== панель отчёта на экране ==========
+-- ========== HUD ==========
 local HUD = { lines = {}, ready = false }
+local MODE_TEXT = {
+    idle = "ждёт цель",
+    walk = "идёт (WASD)",
+    ["break"] = "ломает стену",
+    tower = "ставит блоки",
+    wait = "стоит (WASD выкл)",
+}
+
+local function flag(v) return v == true and "ВКЛ" or "выкл" end
 
 local function ensureHud()
     if HUD.ready then return true end
     if type(Drawing) ~= "table" or type(Drawing.new) ~= "function" then return false end
     local ok = pcall(function()
-        for i = 1, 16 do
+        for i = 1, 5 do
             local t = Drawing.new("Text")
             t.Outline = true
             pcall(function() t.Size = 14 end)
@@ -458,17 +802,46 @@ local function ensureHud()
     return ok
 end
 
+local function hudLines()
+    local out = {}
+    local on = C.baritone == true
+    local mode = MODE_TEXT[ST.mode or "idle"] or tostring(ST.mode or "?")
+    local tgt = "нет"
+    if ST.target and playerAlive(ST.target) then
+        tgt = tostring(ST.target.Name) .. " (" .. string.format("%.0f", tonumber(ST.targetDist) or 0) .. " студ)"
+    end
+    if on then
+        out[#out + 1] = { "БАРИТОН: ВКЛ | цель: " .. tgt .. " | режим: " .. mode, COL.green }
+    else
+        out[#out + 1] = { "БАРИТОН: выкл — включи «Баритон» в меню", COL.gray }
+    end
+    out[#out + 1] = { string.format("Мозг: ESP %s | Триггер %s | Аим %s | WASD %s",
+        flag(C.esp_on), flag(C.trigger_on), flag(C.aim_on), flag(C.wasd_on)), COL.white }
+    local bt = findTool(C.block_name, BLOCK_KEYS)
+    local kt = findTool(C.break_name, BREAK_KEYS)
+    local bnm = bt and tostring(safe(function() return bt.Name end) or "?") or "нет"
+    local knm = kt and tostring(safe(function() return kt.Name end) or "?") or "нет"
+    out[#out + 1] = { string.format("Стройка: Блоки %s (%s) | Стена %s (%s)",
+        flag(C.pillar_on), bnm, flag(C.break_on), knm), COL.white }
+    out[#out + 1] = { string.format("Счёт: блоков %d | ударов по стене %d | ударов по цели %d",
+        STATS.placed, STATS.wallHits, STATS.hits), COL.white }
+    local camStr = CAM.scriptable and "Scriptable (бот крутит)" or "обычная"
+    local errStr = ST.err and (" | ошибка: " .. tostring(ST.err)) or ""
+    out[#out + 1] = { "Камера: " .. camStr .. errStr, ST.err and COL.red or COL.gray }
+    return out
+end
+
 local function hudTick()
     if not ensureHud() then return end
-    local show = C.ac_hud == true
-    local lines = SCAN.lines or {}
-    for i = 1, 16 do
+    local show = C.hud_on == true
+    local lines = show and hudLines() or {}
+    for i = 1, #HUD.lines do
         local t = HUD.lines[i]
-        local entry = show and lines[i] or nil
+        local e = lines[i]
         pcall(function()
-            if entry then
-                t.Text = entry[1]
-                t.Color = entry[2]
+            if e then
+                t.Text = e[1]
+                t.Color = e[2]
                 t.Visible = true
             else
                 t.Visible = false
@@ -477,82 +850,50 @@ local function hudTick()
     end
 end
 
--- ========== меню ==========
--- Отчёт для буфера: только ASCII, чтобы в консоли/блокноте не было кракозябр.
--- Пары [нижняя, ВЕРХНЯЯ, латиница]; строки в Lua байтовые, поэтому меняем целые буквы.
-local TRANSLIT = {
-    { "а", "А", "a" }, { "б", "Б", "b" }, { "в", "В", "v" }, { "г", "Г", "g" },
-    { "д", "Д", "d" }, { "е", "Е", "e" }, { "ё", "Ё", "e" }, { "ж", "Ж", "zh" },
-    { "з", "З", "z" }, { "и", "И", "i" }, { "й", "Й", "y" }, { "к", "К", "k" },
-    { "л", "Л", "l" }, { "м", "М", "m" }, { "н", "Н", "n" }, { "о", "О", "o" },
-    { "п", "П", "p" }, { "р", "Р", "r" }, { "с", "С", "s" }, { "т", "Т", "t" },
-    { "у", "У", "u" }, { "ф", "Ф", "f" }, { "х", "Х", "h" }, { "ц", "Ц", "ts" },
-    { "ч", "Ч", "ch" }, { "ш", "Ш", "sh" }, { "щ", "Щ", "sch" }, { "ъ", "Ъ", "" },
-    { "ы", "Ы", "y" }, { "ь", "Ь", "" }, { "э", "Э", "e" }, { "ю", "Ю", "yu" },
-    { "я", "Я", "ya" },
-}
-local ASCII_MAP = { ["×"] = "x", ["•"] = "-", ["—"] = "-", ["–"] = "-", ["…"] = "...", ["«"] = "'", ["»"] = "'" }
+-- ========== виджеты и меню ==========
+local SETTABLE = {}
+local SEEN = {}
+local function reg(id) if not SEEN[id] then SEEN[id] = true; table.insert(SETTABLE, id) end; return id end
 
-local function toAscii(s)
-    s = tostring(s or "")
-    for i = 1, #TRANSLIT do
-        local t = TRANSLIT[i]
-        local lat = t[3]
-        local cap = #lat > 0 and lat:upper() or ""
-        s = s:gsub(t[1], lat)
-        s = s:gsub(t[2], cap)
+local function pull()
+    for i = 1, #SETTABLE do
+        local id = SETTABLE[i]
+        local ok, v = pcall(UI.GetValue, id)
+        if ok and v ~= nil then C[id] = v end
     end
-    for k, v in pairs(ASCII_MAP) do s = s:gsub(k, v) end
-    return s
 end
 
 local GUI_OK, GUI_ERR = false, nil
 
 local function buildMenu(tab)
-    local main = tab:Section("ЧЕКЕР АНТИЧИТА", "Left")
-    main:Toggle(reg("ac_auto"), "Авто-скан античита", true)
-    main:SliderInt(reg("ac_interval"), "Интервал скана, сек", 2, 30, 5)
-    main:Button("Сканировать сейчас", function()
-        local ok, err = pcall(scanNow)
-        if not ok then setStatus("Скан упал: " .. tostring(err)); return end
-        setStatus("Скан: " .. SCAN.verdict .. " (риск " .. tostring(SCAN.score) .. ")")
-    end)
-    main:Button("Отчёт в уведомление", function()
-        setStatus("АЧ: " .. SCAN.verdict .. " | риск " .. tostring(SCAN.score)
-            .. " | скриптов: " .. tostring(#SCAN.localScripts)
-            .. " | ремоутов: " .. tostring(#SCAN.remotes)
-            .. " | ловушек: " .. tostring(#SCAN.traps))
-    end)
-    main:Button("Скопировать отчёт (латиницей)", function()
-        if type(setclipboard) ~= "function" then setStatus("Нет setclipboard"); return end
-        local flat = toAscii(SCAN.text or "")
-        local ok = pcall(setclipboard, flat)
-        setStatus(ok and "Отчёт скопирован (ASCII, без кракозябр)" or "Не удалось скопировать")
-    end)
-    main:Button("Слить код АЧ в файл (sperma_ac_dump.txt)", function()
-        local ok, path, dumped, failed, total = pcall(dumpAcCode)
-        if not ok then setStatus("Дамп упал: " .. tostring(path)); return end
-        setStatus("Код АЧ: " .. tostring(dumped) .. " из " .. tostring(total)
-            .. ", недоступно: " .. tostring(failed)
-            .. (path ~= "" and (", файл: " .. tostring(path)) or ", файл не записан"))
-    end)
-    main:Button("Код АЧ в буфер обмена", function()
-        if type(setclipboard) ~= "function" then setStatus("Нет setclipboard"); return end
-        local ok, path, dumped, failed, total = pcall(dumpAcCode)
-        if not ok then setStatus("Дамп упал: " .. tostring(path)); return end
-        local okC = pcall(setclipboard, DUMP.text or "")
-        setStatus(okC and ("Код АЧ в буфере: " .. tostring(dumped) .. " из " .. tostring(total))
-            or "Не удалось скопировать код")
-    end)
-    main:Toggle(reg("ac_hud"), "Панель отчёта на экране", true)
-    main:Text("Ищет игровые АЧ Roblox (Sentinel, Krypton, Aegis, AntiCheat и др.), их ремоуты и ловушки.")
-    main:Text("Hyperion/Byfron — анти-тампер самого Roblox, скриптом из Lua не проверяется и не отключается.")
-    main:Text("Серверные Script, обфускацию и серверные проверки клиент не видит.")
-    main:Text("Код АЧ берётся через Source / decompile / getscriptbytecode / getsenv — что доступно в твоём экзекьюторе.")
+    local main = tab:Section("БАРИТОН", "Left")
+    main:Toggle(reg("baritone"), "Баритон: охота и убийство игроков", false)
+    main:Toggle(reg("esp_on"), "Мозг: ESP (боксы, имена, HP)", true)
+    main:Toggle(reg("trigger_on"), "Мозг: Триггер-бот (бить, когда прицел на цели)", true)
+    main:Toggle(reg("aim_on"), "Мозг: Аимбот (крутит камеру на цель)", true)
+    main:Toggle(reg("wasd_on"), "Мозг: WASD (сам идёт к цели)", true)
+    main:Toggle(reg("pillar_on"), "Цель высоко: ставить блоки под себя", true)
+    main:Toggle(reg("break_on"), "Цель за стеной: ломать стену", true)
+    main:Toggle(reg("hud_on"), "HUD на экране", true)
+    main:Button("Выгрузить", function() pcall(function() _G.__SPERMAHUB_CLEANUP() end) end)
+    main:Text("Включи «Баритон»: бот ищет ближайшего игрока, идёт к нему (WASD), наводит камеру (аим), бьёт (триггер).")
+    main:Text("Цель выше на 4+ студа — ставит блоки под себя и прыгает. Стена на линии огня — ломает её инструментом.")
+    main:Text("Аим крутит камеру через CameraType.Scriptable. Блоки/ломка работают инструментами из Backpack.")
+    main:Text("Предметы ищутся по словам: Block/Блок/Brick/Place... и Pickaxe/Кирка/Drill/Hammer/Топор...")
 
-    local nc = tab:Section("НОУКЛИП", "Right")
-    nc:Toggle(reg("noclip"), "Ноуклип (проходить сквозь стены)", false)
-    nc:Text("CanCollide = false у частей своего персонажа; при выключении всё возвращается.")
+    local cfg = tab:Section("НАСТРОЙКИ БАРИТОНА", "Right")
+    cfg:SliderInt(reg("hunt_range"), "Дистанция охоты, студов", 10, 1000, 300)
+    cfg:SliderInt(reg("aim_smooth"), "Плавность аима, %", 5, 100, 35)
+    cfg:SliderInt(reg("trigger_range"), "Дистанция удара, студов", 3, 100, 25)
+    cfg:SliderInt(reg("trigger_fov"), "Точность триггера, px", 10, 500, 120)
+    cfg:SliderInt(reg("trigger_delay"), "Задержка удара, мс", 0, 1000, 80)
+    cfg:SliderInt(reg("place_delay"), "Задержка блока, мс", 50, 1000, 150)
+    cfg:SliderInt(reg("break_delay"), "Задержка ломки, мс", 50, 1000, 150)
+    cfg:InputText(reg("block_name"), "Блок: имя инструмента (пусто = авто)", "", function(v) C.block_name = v end)
+    cfg:InputText(reg("break_name"), "Ломать: имя инструмента (пусто = авто)", "", function(v) C.break_name = v end)
+    cfg:Text("Аимбот целится в голову. Триггер бьёт, когда голова в радиусе «Точность» от центра экрана и в «Дистанции удара».")
+    cfg:Text("Блоки: инструмент ставит блок в точку под ногами, затем бот прыгает. Ломка: инструмент бьёт в точку стены.")
+    cfg:Text("Если инструмент не найден — блоки: прыжки; стена: идёт в обход через PathfindingService.")
 end
 
 if type(UI) ~= "table" or type(UI.AddTab) ~= "function" then
@@ -573,30 +914,27 @@ else
     end
 end
 
-composeLines()
-pcall(scanNow)
+Bind(Players.PlayerRemoving, function(plr) removeFrame(plr) end)
 
-Bind(RunService.RenderStepped, function()
-    pull()
-    hudTick()
-end)
-
-Bind(RunService.Heartbeat, function()
-    if C.ac_auto and (now() - (SCAN.at or -1000)) >= math.max(1, tonumber(C.ac_interval) or 5) then
-        pcall(scanNow)
-    end
-    applyNoclip()
-    if NOCLIP.on ~= NOCLIP.hud then
-        NOCLIP.hud = NOCLIP.on
-        composeLines()
-    end
+Bind(RunService.RenderStepped, function(dt)
+    dt = tonumber(dt) or 0.016
+    if type(UI) == "table" and type(UI.GetValue) == "function" then pcall(pull) end
+    local okB, errB = pcall(brainTick, dt)
+    ST.err = (not okB) and tostring(errB) or nil
+    pcall(cameraTick, dt)
+    pcall(triggerTick)
+    pcall(espTick)
+    pcall(hudTick)
 end)
 
 _G.__SPERMAHUB_CLEANUP = function()
     for _, c in ipairs(Conns) do pcall(function() c:Disconnect() end) end
     for i = #Conns, 1, -1 do Conns[i] = nil end
-    C.noclip = false
-    pcall(applyNoclip)
+    pcall(ensureScriptable, false)
+    ST.mode, ST.target, ST.targetPart, ST.moveDir, ST.breakPoint, ST.placePoint = "idle", nil, nil, nil, nil, nil
+    PF.waypoints = {}
+    HELD = nil
+    for plr in pairs(ESP.frames) do removeFrame(plr) end
     for i = 1, #HUD.lines do
         pcall(function()
             HUD.lines[i].Visible = false
@@ -615,5 +953,5 @@ end
 if GUI_ERR then
     pcall(notify, "SpermaHub: " .. GUI_ERR, "SpermaHub", 6)
 else
-    pcall(notify, "Загружен. Вкладка SpermaHub: чекер АЧ и ноуклип.", "SpermaHub", 5)
+    pcall(notify, "Загружен. Вкладка SpermaHub: Баритон (ESP, триггер, аим, WASD, блоки, ломка).", "SpermaHub", 5)
 end
