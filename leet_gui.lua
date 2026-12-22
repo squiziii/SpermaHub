@@ -196,6 +196,11 @@ local BREAK_KEYS = {
     "ломк", "mine", "коп", "Коп", "hammer", "молот", "Молот", "axe", "топор", "Топор",
     "shovel", "лопат", "Лопат", "destroy", "разруш", "punch", "удар",
 }
+local WEAPON_KEYS = {
+    "sword", "меч", "Меч", "knife", "нож", "Нож", "gun", "пистолет", "автомат", "rifle",
+    "shotgun", "оружие", "Оружие", "blade", "blaster", "wand", "spear", "копь", "Копь",
+    "scythe", "коса", "Коса", "fists", "кулак",
+}
 
 local function collectTools()
     local out = {}
@@ -223,24 +228,45 @@ local function trim(s)
     return s
 end
 
+local RU_LOWER = {
+    ["А"] = "а", ["Б"] = "б", ["В"] = "в", ["Г"] = "г", ["Д"] = "д", ["Е"] = "е", ["Ё"] = "ё", ["Ж"] = "ж",
+    ["З"] = "з", ["И"] = "и", ["Й"] = "й", ["К"] = "к", ["Л"] = "л", ["М"] = "м", ["Н"] = "н", ["О"] = "о",
+    ["П"] = "п", ["Р"] = "р", ["С"] = "с", ["Т"] = "т", ["У"] = "у", ["Ф"] = "ф", ["Х"] = "х", ["Ц"] = "ц",
+    ["Ч"] = "ч", ["Ш"] = "ш", ["Щ"] = "щ", ["Ъ"] = "ъ", ["Ы"] = "ы", ["Ь"] = "ь", ["Э"] = "э", ["Ю"] = "ю", ["Я"] = "я",
+}
+
+-- string.lower в Roblox не опускает кириллицу, поэтому доводим её вручную
+local FOLD_CACHE = {}
+local function fold(s)
+    local raw = tostring(s or "")
+    local cached = FOLD_CACHE[raw]
+    if cached then return cached end
+    local out = raw:lower()
+    for k, v in pairs(RU_LOWER) do
+        if out:find(k, 1, true) then out = out:gsub(k, v) end
+    end
+    FOLD_CACHE[raw] = out
+    return out
+end
+
 local function nameHasAny(nm, patterns)
-    local n = tostring(nm or "")
-    local low = n:lower()
+    local n = fold(nm)
     for i = 1, #patterns do
-        local p = patterns[i]
-        if n:find(p, 1, true) or low:find(p, 1, true) then return true end
+        if n:find(fold(patterns[i]), 1, true) then return true end
     end
     return false
 end
 
 local function findTool(custom, keys)
     local list = collectTools()
-    local c = trim(custom):lower()
+    local c = fold(trim(custom))
     if c ~= "" then
+        -- имя задано вручную: ищем только его, без авто-подбора по словам
         for i = 1, #list do
             local nm = tostring(safe(function() return list[i].tool.Name end) or "")
-            if nm:lower():find(c, 1, true) then return list[i].tool, list[i].held end
+            if fold(nm):find(c, 1, true) then return list[i].tool, list[i].held end
         end
+        return nil, false
     end
     for i = 1, #list do
         local nm = safe(function() return list[i].tool.Name end)
@@ -267,6 +293,17 @@ local function heldTool()
     if t then return t end
     if HELD and HELD.Parent == ch then return HELD end
     return nil
+end
+
+-- после кирки/блока в руках триггер должен бить оружием, а не инструментом
+local function equipWeaponForAttack()
+    local cur = heldTool()
+    if not cur then return end
+    local nm = safe(function() return cur.Name end)
+    if not (nameHasAny(nm, BLOCK_KEYS) or nameHasAny(nm, BREAK_KEYS)) then return end
+    if nameHasAny(nm, WEAPON_KEYS) then return end
+    local w = findTool("", WEAPON_KEYS)
+    if w and w ~= cur then equipTool(w) end
 end
 
 local function clickMouse()
@@ -380,6 +417,12 @@ local function pathPoint(root)
     return nil, false
 end
 
+local function stopMove(hum)
+    if hum and type(hum.Move) == "function" then
+        pcall(function() hum:Move(Vector3.new(0, 0, 0), false) end)
+    end
+end
+
 -- ========== движение WASD (Humanoid:Move) ==========
 local function moveStep(root, hum, pos)
     local d = pos - root.Position
@@ -472,16 +515,35 @@ local function groundBelow(root)
     return Vector3.new(p.X, p.Y - 3, p.Z)
 end
 
+local function resetPath()
+    PF.waypoints = {}
+    PF.idx = 1
+    PF.goal = nil
+end
+
+-- камера уже смотрит в точку? Инструмент ставит блок/бьёт по стене туда, куда смотрит камера
+local function camAimsAt(point, maxDeg)
+    local cam = workspace.CurrentCamera
+    if not cam or not cam.CFrame or not point then return false end
+    local lv = cam.CFrame.LookVector
+    local d = AIM.dir(cam.CFrame.Position, point)
+    if not lv or not d then return false end
+    local dot = lv.X * d.X + lv.Y * d.Y + lv.Z * d.Z
+    return dot >= math.cos(math.rad(maxDeg or 10))
+end
+
 -- ========== мозг ==========
 local function brainTick(dt)
     local root = myRoot()
     local hum = myHum()
     if not root or not hum then
         ST.mode, ST.target, ST.targetPart, ST.moveDir, ST.breakPoint, ST.placePoint = "idle", nil, nil, nil, nil, nil
+        resetPath()
         return
     end
     if C.baritone ~= true then
         ST.mode, ST.target, ST.targetPart, ST.moveDir, ST.breakPoint, ST.placePoint = "idle", nil, nil, nil, nil, nil
+        resetPath()
         return
     end
     if (tonumber(hum.Health) or 0) <= 0 then
@@ -491,10 +553,12 @@ local function brainTick(dt)
 
     local range = num("hunt_range", 300, 10, 1000)
     local target, dist, part = pickTarget(range)
+    if target ~= ST.target then resetPath() end
     ST.target, ST.targetDist, ST.targetPart = target, dist, part
     if target then ST.targetAt = now() end
     if not target or not part then
         ST.mode, ST.breakPoint, ST.placePoint, ST.moveDir = "idle", nil, nil, nil
+        resetPath()
         return
     end
 
@@ -502,7 +566,8 @@ local function brainTick(dt)
     local tpos = part.Position
     local delta = tpos - rp
     local flatDist = math.sqrt(delta.X * delta.X + delta.Z * delta.Z)
-    local dy = delta.Y
+    local troot = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+    local dy = ((troot and troot.Position.Y) or (tpos.Y - 1.5)) - rp.Y
 
     -- 1) стена между нами и целью: ломаем инструментом
     if C.break_on == true then
@@ -513,20 +578,22 @@ local function brainTick(dt)
             ST.placePoint = nil
             ST.moveDir = nil
             if tool then
+                if ST.mode ~= "break" then resetPath() end
                 ST.mode = "break"
                 ST.noBreakWarn = 0
                 equipTool(tool)
+                stopMove(hum)
                 local delay = num("break_delay", 150, 50, 1000) / 1000
-                if now() - (ST.lastBreak or -10) >= delay then
+                if now() - (ST.lastBreak or -10) >= delay and camAimsAt(hitPos, 12) then
                     ST.lastBreak = now()
-                    if placeFire(heldTool() or tool) then
+                    if placeFire(tool) then
                         STATS.wallHits = STATS.wallHits + 1
                     end
                 end
                 return
             end
             -- инструмента нет: идём дальше (в обход / в упор), предупреждение в HUD
-            if now() - (ST.noBreakWarn or -10) > 3 then ST.noBreakWarn = now() end
+            ST.noBreakWarn = now()
         else
             ST.breakPoint = nil
         end
@@ -537,31 +604,37 @@ local function brainTick(dt)
     -- 2) цель высоко: ставим блоки под себя, пока не доберёмся
     if C.pillar_on == true and dy > 4 then
         local tool = findTool(C.block_name, BLOCK_KEYS)
-        ST.placePoint = groundBelow(root)
-        ST.breakPoint = nil
-        ST.mode = "tower"
-        ST.moveDir = nil
         if tool then
+            if ST.mode ~= "tower" then resetPath() end
+            ST.placePoint = groundBelow(root)
+            ST.breakPoint = nil
+            ST.mode = "tower"
+            ST.moveDir = nil
             ST.noBlockWarn = 0
             equipTool(tool)
+            stopMove(hum)
             local delay = num("place_delay", 150, 50, 1000) / 1000
-            if now() - (ST.lastPlace or -10) >= delay then
+            if now() - (ST.lastPlace or -10) >= delay and camAimsAt(ST.placePoint, 12) then
                 ST.lastPlace = now()
-                if placeFire(heldTool() or tool) then
+                if placeFire(tool) then
                     STATS.placed = STATS.placed + 1
                 end
                 pcall(function() hum.Jump = true end)
             end
         else
-            -- блока нет: прыгаем и идём вперёд
+            -- блока нет: прыгаем и идём вперёд, камера смотрит на цель (аим/триггер живы)
+            ST.placePoint = nil
             ST.noBlockWarn = now()
-            if now() - (ST.lastJump or -10) >= 0.4 then
-                ST.lastJump = now()
-                pcall(function() hum.Jump = true end)
-            end
             if C.wasd_on == true then
+                ST.mode = "walk"
+                if now() - (ST.lastJump or -10) >= 0.4 then
+                    ST.lastJump = now()
+                    pcall(function() hum.Jump = true end)
+                end
                 moveStep(root, hum, tpos)
-                ST.mode = "tower"
+            else
+                ST.mode = "wait"
+                ST.moveDir = nil
             end
         end
         return
@@ -632,7 +705,7 @@ end
 
 local function triggerTick()
     if C.baritone ~= true or C.trigger_on ~= true then return end
-    if ST.mode == "tower" or ST.mode == "break" then return end
+    if ST.mode == "tower" or ST.mode == "break" or ST.breakPoint then return end
     local target = ST.target
     if not target or not playerAlive(target) then return end
     local cam = workspace.CurrentCamera
@@ -650,6 +723,7 @@ local function triggerTick()
     local delay = num("trigger_delay", 80, 0, 1000) / 1000
     if now() - (ST.lastAttack or -10) < delay then return end
     ST.lastAttack = now()
+    equipWeaponForAttack()
     if attackFire(heldTool()) then
         STATS.hits = STATS.hits + 1
     end
@@ -826,8 +900,15 @@ local function hudLines()
     out[#out + 1] = { string.format("Счёт: блоков %d | ударов по стене %d | ударов по цели %d",
         STATS.placed, STATS.wallHits, STATS.hits), COL.white }
     local camStr = CAM.scriptable and "Scriptable (бот крутит)" or "обычная"
+    local hint = ""
+    if on then
+        if ST.mode == "tower" and not bt then hint = " | нет инструмента-блока — прыгаю" end
+        if ST.breakPoint and ST.mode ~= "tower" and not kt then hint = " | нет инструмента для ломки" end
+    end
     local errStr = ST.err and (" | ошибка: " .. tostring(ST.err)) or ""
-    out[#out + 1] = { "Камера: " .. camStr .. errStr, ST.err and COL.red or COL.gray }
+    local col = COL.gray
+    if ST.err then col = COL.red elseif hint ~= "" then col = COL.yellow end
+    out[#out + 1] = { "Камера: " .. camStr .. hint .. errStr, col }
     return out
 end
 
@@ -916,7 +997,10 @@ end
 
 Bind(Players.PlayerRemoving, function(plr) removeFrame(plr) end)
 
-Bind(RunService.RenderStepped, function(dt)
+local LOOP_NAME = "SpermaHubBaritone"
+local loopBound = false
+
+local function loopTick(dt)
     dt = tonumber(dt) or 0.016
     if type(UI) == "table" and type(UI.GetValue) == "function" then pcall(pull) end
     local okB, errB = pcall(brainTick, dt)
@@ -925,9 +1009,21 @@ Bind(RunService.RenderStepped, function(dt)
     pcall(triggerTick)
     pcall(espTick)
     pcall(hudTick)
-end)
+end
+
+-- Character+1: после штатных камеры и контроллера, иначе Humanoid:Move и Camera.CFrame перебиваются
+if type(RunService.BindToRenderStep) == "function" then
+    local prio = 301
+    pcall(function()
+        local p = Enum.RenderPriority.Character.Value + 1
+        if type(p) == "number" then prio = p end
+    end)
+    loopBound = pcall(function() RunService:BindToRenderStep(LOOP_NAME, prio, loopTick) end)
+end
+if not loopBound then Bind(RunService.RenderStepped, loopTick) end
 
 _G.__SPERMAHUB_CLEANUP = function()
+    if loopBound then pcall(function() RunService:UnbindFromRenderStep(LOOP_NAME) end); loopBound = false end
     for _, c in ipairs(Conns) do pcall(function() c:Disconnect() end) end
     for i = #Conns, 1, -1 do Conns[i] = nil end
     pcall(ensureScriptable, false)

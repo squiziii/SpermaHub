@@ -345,9 +345,30 @@ local RunService = {
     Heartbeat = newInst("Event"),
     RenderStepped = newInst("Event"),
     Stepped = newInst("Event"),
-    BindToRenderStep = function() end,
-    UnbindFromRenderStep = function() end,
+    _bound = {},
+    BindToRenderStep = function(_, name, priority, fn)
+        RunService._bound[name] = { priority = priority or 0, fn = fn }
+    end,
+    UnbindFromRenderStep = function(_, name) RunService._bound[name] = nil end,
 }
+do
+    local _fire = RunService.RenderStepped.Fire
+    RunService.RenderStepped.Fire = function(self, ...)
+        local names = {}
+        for n in pairs(RunService._bound) do names[#names + 1] = n end
+        table.sort(names, function(a, b)
+            return RunService._bound[a].priority < RunService._bound[b].priority
+        end)
+        for i = 1, #names do
+            local step = RunService._bound[names[i]]
+            local co = coroutine.create(step.fn)
+            table.insert(M.pool, co)
+            local ok, err = coroutine.resume(co, ...)
+            if not ok then print("[BOUND-ERR " .. tostring(names[i]) .. "] " .. tostring(err)) end
+        end
+        return _fire(self, ...)
+    end
+end
 local UIS = {
     InputBegan = newInst("Event"),
     InputEnded = newInst("Event"),

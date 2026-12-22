@@ -10,8 +10,11 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 
 ## Что внутри (`leet_gui.lua`)
 Вкладка «SpermaHub» — **Баритон**: бот, который сам ищет игроков, идёт к ним и убивает.
-Старые функции (чекер АЧ, дамп кода, ноуклип, спуфер) удалены. Живой код — `brainTick`,
-`cameraTick`, `triggerTick`, `espTick`, `hudTick`.
+Старые функции (чекер АЧ, дамп кода, ноуклип, спуфер) удалены. Живой код — `loopTick`
+(`brainTick`, `cameraTick`, `triggerTick`, `espTick`, `hudTick`).
+Цикл висит на `RunService:BindToRenderStep("SpermaHubBaritone", Enum.RenderPriority.Character.Value + 1, ...)`,
+а не на `RenderStepped`: иначе штатный контроллер Roblox перебивает `Humanoid:Move`, а камера — `Camera.CFrame`.
+При выгрузке — `UnbindFromRenderStep`.
 
 Секция «БАРИТОН» (Left):
 - `baritone` — главный тоггл охоты (по умолчанию выкл). Пока выкл, мозг не работает; ESP живёт отдельно.
@@ -28,11 +31,11 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 Как работает мозг:
 - Цель — ближайший живой игрок (не LocalPlayer) в радиусе `hunt_range`; текущая цель держится, пока не появится заметно ближе (×1.2).
 - Аим: `cameraTick` на время работы баритона ставит `CameraType.Scriptable` (`ensureScriptable`), каждый кадр ставит камеру в голову и крутит её к голове цели (yaw/pitch, сглаживание `aim_smooth`), при выключении возвращает сохранённый `CameraType`. Позиция камеры следует за головой, потому что Scriptable-камера сама за персонажем не ездит.
-- Триггер: когда голова цели в радиусе `trigger_range` и её экранная точка ближе `trigger_fov` px к центру `ViewportSize`, раз в `trigger_delay` жмёт `mouse1click` (fallback `Tool:Activate`); в режимах стройки/ломки молчит.
-- WASD: `moveStep` → `Humanoid:Move(dir, false)` (fallback `Humanoid:MoveTo`) к точке пути; если есть `PathfindingService`, путь пересчитывается раз в 0.6 с и ведёт по waypoints (прыжковые waypoints → `Humanoid.Jump = true`), иначе идёт напрямую. Прыгает, если цель выше или скорость < 1.5 дольше 0.35 с.
-- Стена: `castWall` — луч из своей головы в голову цели (`RaycastParams` с исключением своего и чужого персонажа); пол/ступенька (Normal.Y > 0.7) стеной не считается. Если луч упёрся раньше цели — ищет инструмент по `BREAK_KEYS` (Pickaxe/Кирка/Drill/Hammer/Топор/...), берёт в руку, целится в точку удара и бьёт `Tool:Activate` раз в `break_delay`; ходьба на это время стоит. Нет инструмента — идёт дальше (в обход/в упор).
-- Высоко: при `dy > 4` студа и `pillar_on` ищет блок по `BLOCK_KEYS` (Block/Блок/Brick/Place/Построй/...), берёт в руку, смотрит вниз (`groundBelow` — луч вниз, иначе точка на 3 студа ниже), раз в `place_delay` активирует инструмент и прыгает. Нет блока — прыгает и идёт вперёд (если `wasd_on`).
-- Инструменты ищутся среди `Tool` в персонаже и `Backpack` (`collectTools` / `findTool`, `equipTool` через `Humanoid:EquipTool` + fallback `Parent = char`). Названия сравниваются с учётом регистра (кириллица в списках в двух вариантах). `HELD` помнит взятый инструмент.
+- Триггер: когда голова цели в радиусе `trigger_range` и её экранная точка ближе `trigger_fov` px к центру `ViewportSize`, раз в `trigger_delay` жмёт `mouse1click` (fallback `Tool:Activate`); в режимах стройки/ломки и при стене без инструмента (`breakPoint`) молчит; перед ударом `equipWeaponForAttack` меняет блок/кирку на оружие (`WEAPON_KEYS`).
+- WASD: `moveStep` → `Humanoid:Move(dir, false)` (fallback `Humanoid:MoveTo`) к точке пути; в режимах ломки/стройки `stopMove` шлёт `Move(0)`, чтобы персонаж стоял. Если есть `PathfindingService`, путь пересчитывается раз в 0.6 с и ведёт по waypoints (прыжковые waypoints → `Humanoid.Jump = true`), иначе идёт напрямую; путь сбрасывается (`resetPath`) при смене цели, потере цели, входе в ломку/стройку и выключении. Прыгает, если цель выше или скорость < 1.5 дольше 0.35 с. Высота цели `dy` считается по `HumanoidRootPart` цели, а не по голове.
+- Стена: `castWall` — луч из своей головы в голову цели (`RaycastParams` с исключением своего и чужого персонажа); пол/ступенька (Normal.Y > 0.7) стеной не считается. Если луч упёрся раньше цели — ищет инструмент по `BREAK_KEYS` (Pickaxe/Кирка/Drill/Hammer/Топор/...), берёт в руку, наводит камеру и бьёт `Tool:Activate` раз в `break_delay`, только когда камера уже смотрит в точку (`camAimsAt`, 12°); ходьба стоит (`stopMove`). Нет инструмента — идёт дальше (в обход/в упор), HUD подсказывает.
+- Высоко: при `dy > 4` студа и `pillar_on` ищет блок по `BLOCK_KEYS` (Block/Блок/Brick/Place/Построй/...), берёт в руку, смотрит вниз (`groundBelow` — луч вниз, иначе точка на 3 студа ниже), раз в `place_delay` активирует инструмент (тоже только после наведения камеры, `camAimsAt`) и прыгает. Нет блока — прыгает и идёт вперёд (если `wasd_on`), режим `walk`, камера смотрит на цель.
+- Инструменты ищутся среди `Tool` в персонаже и `Backpack` (`collectTools` / `findTool`, `equipTool` через `Humanoid:EquipTool` + fallback `Parent = char`). `fold` опускает и кириллицу (`string.lower` её не трогает; есть кэш `FOLD_CACHE`). Имя в поле ввода не пустое → ищем только его (без авто-подбора), пусто → ключи. `HELD` помнит взятый инструмент.
 - ESP: `Drawing` Square/Text на каждого игрока (как в Minecraft): чёрно-белый бокс, имя + дистанция, HP-бар; `WorldToViewportPoint` читается терпимо к 2 и 3 возвращаемым значениям (`w2vp`).
 
 ## Прочее
@@ -60,6 +63,6 @@ loadstring(httpget("https://raw.githubusercontent.com/squiziii/SpermaHub/freebuf
 - Синтаксис: `luau-compile --binary leet_gui.lua` (смотреть только exit code).
 - Мок-загрузка (меню, виджеты, пара кадров): `/tmp/venv/bin/python tools/bootcheck.py leet_gui.lua` (нужен `pip install lupa` в venv).
   Установка: `curl -fsSL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip && unzip -o -q /tmp/luau.zip -d /tmp/luaubin`; `python3 -m venv /tmp/venv && /tmp/venv/bin/pip -q install lupa`.
-- Мок-тест Баритона: `/tmp/venv/bin/python .tmp/baritone_test.py leet_gui.lua` (untracked, в репо не входит): ESP, Scriptable-камера и поворот к цели, WASD (`Humanoid:Move`), триггер-клики, ломка стены киркой с остановкой ходьбы, блоки вверх с прыжком, возврат камеры и выгрузка.
+- Мок-тест Баритона: `/tmp/venv/bin/python .tmp/baritone_test.py leet_gui.lua` (untracked, в репо не входит): ESP, Scriptable-камера и поворот к цели, WASD (`Humanoid:Move`), триггер-клики, ломка стены киркой с остановкой ходьбы, смена инструмента на оружие, ожидание наведения камеры перед блоком, блоки вверх с прыжком, кириллица в имени инструмента, возврат камеры и выгрузка. Мок `tools/rbxmock.lua` умеет `BindToRenderStep`/`UnbindFromRenderStep`: `RenderStepped:Fire` сначала запускает привязанные шаги по приоритету.
 - Обфускация: `PATH=/workspace/homes/92be46abb5d8f119bdfdcd1f/.local/bin:$PATH bash tools/build_obf.sh`, затем `bootcheck.py leet_obf.lua`.
 - Живого Roblox и Matcha в облаке нет: поведение (реальные блоки/ломка в конкретной игре) проверяет пользователь.
