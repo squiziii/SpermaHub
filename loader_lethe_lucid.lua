@@ -44,13 +44,20 @@ local function startNoFall()
         local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
         local hum = ch and ch:FindFirstChildOfClass("Humanoid")
         if not hrp or not hum then return end
-        if (hum.Health or 0) <= 0 then return end
-        local vel = hrp.AssemblyLinearVelocity or hrp.Velocity
-        if not vel then return end
+        local okH, hp = pcall(function() return hum.Health end)
+        if okH and type(hp) == "number" and hp <= 0 then return end
+        local vel = nil
+        local okV, v1 = pcall(function() return hrp.AssemblyLinearVelocity end)
+        if okV and v1 ~= nil then vel = v1 end
+        if vel == nil then
+            local okV2, v2 = pcall(function() return hrp.Velocity end)
+            if okV2 then vel = v2 end
+        end
+        if vel == nil or type(vel.Y) ~= "number" then return end
         if vel.Y < -NOFALL_MAX then
             local nv = Vector3.new(vel.X, -NOFALL_MAX, vel.Z)
-            hrp.AssemblyLinearVelocity = nv
-            hrp.Velocity = nv
+            pcall(function() hrp.AssemblyLinearVelocity = nv end)
+            pcall(function() hrp.Velocity = nv end)
         end
     end
     local conn = RunService.Heartbeat:Connect(function() pcall(step) end)

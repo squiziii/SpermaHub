@@ -742,7 +742,7 @@ local function updateTargetHUD()
     local vp = cam and cam.ViewportSize or Vector2.new(1920, 1080)
     local w, h = 220, 64
     local x, y = vp.X / 2 - w / 2, vp.Y * 0.7
-    local hum = getEntityHumanoid(auraTarget.entity)
+    local hum = safe(function() return getEntityHumanoid(auraTarget.entity) end)
     local maxHp = hum and math.max(1, tonumber(hum.MaxHealth) or 100) or 100
     local hp = hum and clamp(tonumber(hum.Health) or 0, 0, maxHp) or 100
     local ratio = clamp(hp / maxHp, 0, 1)
@@ -789,6 +789,12 @@ local VK_DIGITS = { "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven
 
 local function bindKeyDown(kc)
     if kc == nil or kc == 0 then return false end
+    local vk = nil
+    if type(kc) == "number" then vk = kc else vk = safe(function() return kc.Value end) end
+    if type(vk) == "number" and vk > 0 and type(iskeypressed) == "function" then
+        local ok, down = pcall(iskeypressed, vk)
+        if ok and type(down) == "boolean" then return down end
+    end
     local code = kc
     if type(kc) == "number" then
         local name = VK_NAMES[kc]
@@ -976,9 +982,10 @@ local function mainTick(dt)
     pcall(syncEdges)
 
     local cam = workspace.CurrentCamera
-    camera = cam
-    local enemies = getAllEnemies()
-    local myPart, myHum = getMyHitbox()
+    local okEn, enemies = pcall(getAllEnemies)
+    if not okEn then enemies = {} end
+    local okMe, mePart, meHum = pcall(getMyHitbox)
+    local myPart, myHum = (okMe and mePart) or nil, (okMe and meHum) or nil
 
     if C.aura_on == true then
         pcall(selectAuraTarget, enemies, myPart)
@@ -1081,7 +1088,7 @@ local function mainTick(dt)
                 end
             end
             lastSafePos = myPart.Position
-            lastSafeVel = myPart.AssemblyLinearVelocity
+            lastSafeVel = curVel
         end
 
         if C.noslow_on == true and myHum then

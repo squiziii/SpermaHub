@@ -207,7 +207,6 @@ local function getEnemies()
                     if plr and plr.Character then hum = safe(function() return plr.Character:FindFirstChildOfClass("Humanoid") end) end
                     if not hum then hum = safe(function() return ent:FindFirstChildWhichIsA("Humanoid", true) end) end
                     if part then
-                        seen[ent] = true
                         push(clean, part, head, hum)
                     end
                 end
@@ -678,8 +677,10 @@ local function mainTick(dt)
     pcall(pullBinds)
 
     local cam = workspace.CurrentCamera
-    local enemies = getEnemies()
-    local myPart, myHum = getMyHitbox()
+    local okEn, enemies = pcall(getEnemies)
+    if not okEn then enemies = {} end
+    local okMe, mePart, meHum = pcall(getMyHitbox)
+    local myPart, myHum = (okMe and mePart) or nil, (okMe and meHum) or nil
     local refPos = myPart and myPart.Position or (cam and cam.CFrame.Position) or ZERO
 
     local aimTarget = nil
