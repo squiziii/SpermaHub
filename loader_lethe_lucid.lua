@@ -29,6 +29,39 @@ local function loadOne(file)
     return true
 end
 
+-- ========== NoFall: нет урона при падении ==========
+-- Если персонаж падает быстрее NOFALL_MAX, вертикальная скорость режется до NOFALL_MAX.
+-- Скорость удара о землю всегда ниже порога урона; ходьба и прыжки не трогаются.
+local NOFALL_MAX = 35
+local function startNoFall()
+    if type(_G.__SPERMA_NOFALL_CLEANUP) == "function" then pcall(_G.__SPERMA_NOFALL_CLEANUP) end
+    local Players = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local lp = Players and Players.LocalPlayer
+    if not lp or not RunService then return end
+    local function step()
+        local ch = lp.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum then return end
+        if (hum.Health or 0) <= 0 then return end
+        local vel = hrp.AssemblyLinearVelocity or hrp.Velocity
+        if not vel then return end
+        if vel.Y < -NOFALL_MAX then
+            local nv = Vector3.new(vel.X, -NOFALL_MAX, vel.Z)
+            hrp.AssemblyLinearVelocity = nv
+            hrp.Velocity = nv
+        end
+    end
+    local conn = RunService.Heartbeat:Connect(function() pcall(step) end)
+    _G.__SPERMA_NOFALL_CLEANUP = function()
+        if conn then pcall(function() conn:Disconnect() end) end
+        conn = nil
+    end
+end
+local okNF, errNF = pcall(startNoFall)
+if not okNF then pcall(function() print("[Loader] NoFall: " .. tostring(errNF)) end) end
+
 local failures = {}
 for i = 1, #FILES do
     local of, err = loadOne(FILES[i])
