@@ -51,7 +51,7 @@ local C = {
     camview_on = false, cam_dist = 9,
     strafe_on = false, strafe_radius = 3,
     freecam_on = false,
-    esp_on = false,
+    esp_on = false, esp_range = 150,
     fog_on = false, fog_dist = 350,
     particles_on = false, particle_count = 120,
     hitpart_on = false,
@@ -103,12 +103,36 @@ end
 
 local function w2vp(pos)
     local cam = workspace.CurrentCamera
-    if not cam then return nil, false end
-    local a, b, c = cam:WorldToViewportPoint(pos)
-    if a == nil then return nil, false end
-    local on = true
-    if type(b) == "boolean" then on = b elseif type(c) == "boolean" then on = c end
-    return a, on
+    if cam then
+        local ok, a, b, c = pcall(function() return cam:WorldToViewportPoint(pos) end)
+        if ok and a ~= nil then
+            local ax, ay = nil, nil
+            pcall(function() ax, ay = a.X, a.Y end)
+            if type(ax) == "number" and type(ay) == "number" then
+                local on = true
+                if type(b) == "boolean" then on = b elseif type(c) == "boolean" then on = c end
+                return Vector2.new(ax, ay), on
+            end
+        end
+    end
+    -- В Matcha у камеры нет WorldToViewportPoint: берём глобальный WorldToScreen.
+    if type(WorldToScreen) == "function" then
+        local ok, sp, on = pcall(WorldToScreen, pos)
+        if ok and sp ~= nil then
+            local x, y, z = nil, nil, nil
+            pcall(function() x, y, z = sp.X, sp.Y, sp.Z end)
+            if type(x) ~= "number" or type(y) ~= "number" then
+                pcall(function() x, y = sp[1], sp[2] end)
+            end
+            if type(x) == "number" and type(y) == "number" then
+                local vis = true
+                if type(on) == "boolean" then vis = on
+                elseif type(z) == "number" then vis = z > 0 end
+                return Vector2.new(x, y), vis
+            end
+        end
+    end
+    return nil, false
 end
 
 -- ========== мир и игроки ==========
@@ -299,46 +323,86 @@ end
 -- поэтому ESP/трассеры привязаны к номеру слота, а не к объекту врага.
 local espPool, tracerPool = {}, {}
 
+local ESP_ACCENT = Color3.fromRGB(232, 232, 232)
+local ESP_MUTED = Color3.fromRGB(151, 151, 154)
+local ESP_BAR_BG = Color3.fromRGB(38, 38, 48)
+
+-- ESP как в LUCID: бокс, имя, дистанция, HP-бар (5 Drawing-объектов на слот).
 local function espSlot(i)
-    local box = espPool[i]
-    if not box then
-        box = dnew("Square")
-        if not box then return nil end
-        dset(box, { Thickness = 1.5, Color = Color3.fromRGB(70, 110, 220), Filled = false, Transparency = 1, Visible = false })
-        espPool[i] = box
+    local slot = espPool[i]
+    if not slot then
+        slot = { box = dnew("Square"), name = dnew("Text"), dist = dnew("Text"), hpBg = dnew("Square"), hpFill = dnew("Square") }
+        if not slot.box then return nil end
+        dset(slot.box, { Thickness = 1.5, Color = ESP_ACCENT, Filled = false, Transparency = 1, Visible = false })
+        dset(slot.name, { Size = 13, Outline = true, Color = ESP_ACCENT, Center = true, Visible = false })
+        dset(slot.dist, { Size = 12, Outline = false, Color = ESP_MUTED, Center = true, Visible = false })
+        dset(slot.hpBg, { Filled = true, Color = ESP_BAR_BG, Visible = false })
+        dset(slot.hpFill, { Filled = true, Color = ESP_ACCENT, Visible = false })
+        espPool[i] = slot
     end
-    return box
+    return slot
+end
+
+local function setESPSlotVisible(slot, visible)
+    dset(slot.box, { Visible = visible }); dset(slot.name, { Visible = visible }); dset(slot.dist, { Visible = visible })
+    dset(slot.hpBg, { Visible = visible }); dset(slot.hpFill, { Visible = visible })
 end
 
 local function clearESP()
-    for i = 1, #espPool do dset(espPool[i], { Visible = false }) end
+    for i = 1, #espPool do setESPSlotVisible(espPool[i], false) end
 end
 
 local function destroyESP()
-    for i = 1, #espPool do dremove(espPool[i]) end
+    for i = 1, #espPool do
+        local slot = espPool[i]
+        dremove(slot.box); dremove(slot.name); dremove(slot.dist); dremove(slot.hpBg); dremove(slot.hpFill)
+    end
     espPool = {}
 end
 
-local function updateESP(enemies)
+local function updateESP(enemies, myPart)
     if C.esp_on ~= true then clearESP(); return end
+    local maxRange = num("esp_range", 150, 10, 1000)
+    local cam = workspace.CurrentCamera
+    local refPos = (myPart and myPart.Position) or (cam and cam.CFrame.Position)
+    if not refPos then clearESP(); return end
     local n = 0
     for i = 1, #enemies do
-        local pos = enemies[i].position
-        local screenPos, onScreen = w2vp(pos)
-        if onScreen and screenPos then
-            local headPos = w2vp(pos + Vector3.new(0, 3, 0))
-            local legPos = w2vp(pos - Vector3.new(0, 3, 0))
-            local topY = headPos and headPos.Y or (screenPos.Y - 20)
-            local bottomY = legPos and legPos.Y or (screenPos.Y + 20)
-            local height = math.max(12, math.abs(bottomY - topY))
-            local width = height * 0.6
-            n = n + 1
-            local box = espSlot(n)
-            if not box then break end
-            dset(box, { Size = Vector2.new(width, height), Position = Vector2.new(screenPos.X - width / 2, topY), Visible = true })
+        local e = enemies[i]
+        local pos = getLiveEnemyPos(e) or e.position
+        if pos then
+            local dist = (pos - refPos).Magnitude
+            if dist <= maxRange then
+                local sp, on = w2vp(pos)
+                if sp and on then
+                    local topP = w2vp(pos + Vector3.new(0, 3, 0))
+                    local botP = w2vp(pos - Vector3.new(0, 3, 0))
+                    local topY = (topP and topP.Y) or (sp.Y - 20)
+                    local botY = (botP and botP.Y) or (sp.Y + 20)
+                    local height = math.max(12, math.abs(botY - topY))
+                    local width = height * 0.6
+                    local x, y = sp.X - width / 2, math.min(topY, botY)
+                    n = n + 1
+                    local slot = espSlot(n)
+                    if not slot then break end
+                    local hum = e.humanoid
+                    if not hum and e.entity then hum = safe(function() return getEntityHumanoid(e.entity) end) end
+                    local maxHp, hp = 100, 100
+                    if hum then
+                        maxHp = math.max(1, tonumber(safe(function() return hum.MaxHealth end)) or 100)
+                        hp = clamp(tonumber(safe(function() return hum.Health end)) or 0, 0, maxHp)
+                    end
+                    local ratio = clamp(hp / maxHp, 0, 1)
+                    dset(slot.box, { Position = Vector2.new(x, y), Size = Vector2.new(width, height), Visible = true })
+                    dset(slot.name, { Text = tostring(e.name or "Player"), Position = Vector2.new(x + width / 2, y - 17), Visible = true })
+                    dset(slot.dist, { Text = string.format("%.0fm", dist), Position = Vector2.new(x + width / 2, y + height + 3), Visible = true })
+                    dset(slot.hpBg, { Position = Vector2.new(x - 6, y), Size = Vector2.new(3, height), Visible = true })
+                    dset(slot.hpFill, { Position = Vector2.new(x - 6, y + height * (1 - ratio)), Size = Vector2.new(3, height * ratio), Visible = true })
+                end
+            end
         end
     end
-    for i = n + 1, #espPool do dset(espPool[i], { Visible = false }) end
+    for i = n + 1, #espPool do setESPSlotVisible(espPool[i], false) end
 end
 
 local function tracerSlot(i)
@@ -804,6 +868,7 @@ local function buildMenu(tab)
     u:SliderInt(reg("strafe_radius"), "Strafe Radius", 1, 20, 3)
     toggle(u, "freecam_on", "FreeCamera (ПКМ — вращать; WASD/Space/Ctrl/C; Shift — быстрее)", false)
     toggle(u, "esp_on", "ESP", false)
+    u:SliderInt(reg("esp_range"), "ESP Range", 10, 1000, 150)
     toggle(u, "fog_on", "CustomFog", false)
     u:SliderInt(reg("fog_dist"), "Fog Distance", 50, 2000, 350)
     toggle(u, "particles_on", "WorldParticles", false)
@@ -1038,7 +1103,7 @@ local function mainTick(dt)
     end
 
     -- Визуал
-    pcall(updateESP, enemies)
+    pcall(updateESP, enemies, myPart)
     pcall(updateTracers, enemies)
     pcall(updateHitParticles, enemies)
     pcall(updateHitBursts, dt)

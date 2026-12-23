@@ -82,12 +82,36 @@ end
 
 local function w2vp(pos)
     local cam = workspace.CurrentCamera
-    if not cam then return nil, false end
-    local a, b, c = cam:WorldToViewportPoint(pos)
-    if a == nil then return nil, false end
-    local on = true
-    if type(b) == "boolean" then on = b elseif type(c) == "boolean" then on = c end
-    return a, on
+    if cam then
+        local ok, a, b, c = pcall(function() return cam:WorldToViewportPoint(pos) end)
+        if ok and a ~= nil then
+            local ax, ay = nil, nil
+            pcall(function() ax, ay = a.X, a.Y end)
+            if type(ax) == "number" and type(ay) == "number" then
+                local on = true
+                if type(b) == "boolean" then on = b elseif type(c) == "boolean" then on = c end
+                return Vector2.new(ax, ay), on
+            end
+        end
+    end
+    -- В Matcha у камеры нет WorldToViewportPoint: берём глобальный WorldToScreen.
+    if type(WorldToScreen) == "function" then
+        local ok, sp, on = pcall(WorldToScreen, pos)
+        if ok and sp ~= nil then
+            local x, y, z = nil, nil, nil
+            pcall(function() x, y, z = sp.X, sp.Y, sp.Z end)
+            if type(x) ~= "number" or type(y) ~= "number" then
+                pcall(function() x, y = sp[1], sp[2] end)
+            end
+            if type(x) == "number" and type(y) == "number" then
+                local vis = true
+                if type(on) == "boolean" then vis = on
+                elseif type(z) == "number" then vis = z > 0 end
+                return Vector2.new(x, y), vis
+            end
+        end
+    end
+    return nil, false
 end
 
 -- ========== мир, игроки, цели ==========
